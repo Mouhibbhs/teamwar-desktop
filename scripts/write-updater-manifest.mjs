@@ -13,7 +13,9 @@ if (!updateBundle) {
 }
 
 const signature = await readFile(join(bundleDirectory, `${updateBundle}.sig`), "utf8");
-const encodedAsset = updateBundle.split(/[\\/]/).map(encodeURIComponent).join("/");
+// GitHub release uploads normalize spaces in asset names to periods.
+const githubAssetName = updateBundle.replaceAll(" ", ".");
+const encodedAsset = githubAssetName.split(/[\\/]/).map(encodeURIComponent).join("/");
 const tag = `v${config.version}`;
 
 const manifest = {
