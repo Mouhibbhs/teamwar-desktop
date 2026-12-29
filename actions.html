@@ -7,15 +7,25 @@
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   video { width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
   video.playing { visibility: visible; }
+  #thankYou { position: fixed; z-index: 3; left: 50%; bottom: 8%; width: min(88vw, 760px);
+    padding: 13px 22px; border: 1px solid rgba(255,255,255,.45); border-radius: 16px;
+    color: #fff; background: rgba(8,12,18,.86); box-shadow: 0 8px 28px rgba(0,0,0,.45);
+    font: 800 clamp(18px, 3vw, 34px)/1.2 'Segoe UI', sans-serif; text-align: center;
+    text-shadow: 0 2px 5px rgba(0,0,0,.8); white-space: pre-wrap; overflow-wrap: anywhere;
+    opacity: 0; visibility: hidden; transform: translate(-50%, 12px) scale(.97);
+    transition: opacity 160ms ease, transform 160ms ease, visibility 160ms; }
+  #thankYou.visible { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
 </style>
 </head>
 <body>
 <video id="player" playsinline preload="auto"></video>
+<div id="thankYou" aria-live="polite"></div>
 <script src="teamwar-core.js"></script>
 <script>
 (function () {
   const TW = window.TeamWar;
   const player = document.getElementById('player');
+  const thankYou = document.getElementById('thankYou');
   const queue = [];
   let actions = [];
   let visible = true;
@@ -23,13 +33,46 @@
   let socket = null;
   let tikfinityUrl = '';
   let lastTestId = null;
+  let thankYouTimer = null;
   const likes = {};
+
+  function hideThankYou() {
+    clearTimeout(thankYouTimer);
+    thankYou.classList.remove('visible');
+  }
+
+  function showThankYou(action, context) {
+    if (context.showThankYou === false) {
+      hideThankYou();
+      return;
+    }
+    const template = String(action.thankYouMessage ?? '').trim();
+    if (!template) {
+      hideThankYou();
+      return;
+    }
+    const user = String(context.user || '').replace(/^@/, '');
+    const gift = String(context.gift || 'gift');
+    const message = template
+      .replace(/\{user\}/gi, user ? `@${user}` : 'friend')
+      .replace(/\{gift\}/gi, gift)
+      .replace(/\{coins\}/gi, Number(context.coins || 0).toLocaleString());
+    thankYou.textContent = message;
+    thankYou.classList.add('visible');
+    clearTimeout(thankYouTimer);
+    thankYouTimer = setTimeout(hideThankYou, 4500);
+  }
 
   function next() {
     player.classList.remove('playing');
-    const action = queue.shift();
-    playing = !!action;
-    if (!action) return;
+    const queued = queue.shift();
+    playing = !!queued;
+    if (!queued) {
+      hideThankYou();
+      return;
+    }
+    const { action, context } = queued;
+    showThankYou(action, context);
     player.src = 'media/' + action.file;
     player.volume = action.volume;
     player.muted = false;
@@ -43,9 +86,9 @@
   player.onended = next;
   player.onerror = next;
 
-  function enqueue(action) {
+  function enqueue(action, context = {}) {
     if (!action || !visible || queue.length >= 20) return;
-    queue.push(action);
+    queue.push({ action, context });
     if (!playing) next();
   }
 
@@ -55,9 +98,16 @@
     ws.onmessage = (m) => {
       try {
         const msg = JSON.parse(m.data);
-        TW.likeActions(actions, likes, msg).forEach(enqueue);
+        TW.likeActions(actions, likes, msg).forEach((action) => enqueue(action, { showThankYou: false }));
         const gift = TW.parseTikfinity(msg);
-        if (gift) enqueue(TW.pickAction(actions, gift));
+        if (gift) {
+          const action = TW.pickAction(actions, gift);
+          if (action) enqueue(action, {
+            user: gift.user,
+            gift: gift.giftName,
+            coins: gift.diamonds * gift.count,
+          });
+        }
       } catch (e) {}
     };
     ws.onclose = () => {
@@ -86,7 +136,9 @@
         try { connect(tikfinityUrl); } catch (e) {}
       }
       const test = data.testAction;
-      if (lastTestId !== null && test.id !== lastTestId) enqueue(actions.find((a) => a.id === test.action));
+      if (lastTestId !== null && test.id !== lastTestId) {
+        enqueue(actions.find((a) => a.id === test.action), { showThankYou: true });
+      }
       lastTestId = test.id;
     } catch (e) {} finally {
       busy = false;

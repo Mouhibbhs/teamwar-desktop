@@ -57,7 +57,12 @@ function normalizeLoadedSettings(settings: AppSettings): AppSettings {
     giftPositions,
     roundLength: Math.min(4, Math.max(0, Number(settings.roundLength) || 0)),
     roundActive: false,
-    actions: Array.isArray(settings.actions) ? settings.actions : [],
+    actions: Array.isArray(settings.actions)
+      ? settings.actions.map((action) => ({
+        ...action,
+        thankYouMessage: typeof action.thankYouMessage === "string" ? action.thankYouMessage : "Thank you, {user}!",
+      }))
+      : [],
     redTeamName: typeof settings.redTeamName === "string" ? settings.redTeamName : DEFAULT_SETTINGS.redTeamName,
     blueTeamName: typeof settings.blueTeamName === "string" ? settings.blueTeamName : DEFAULT_SETTINGS.blueTeamName,
     redGifts,

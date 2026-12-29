@@ -34,6 +34,10 @@ fn coins() -> String {
     "coins".to_string()
 }
 
+fn default_thank_you_message() -> String {
+    "Thank you, {user}!".to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GiftAction {
@@ -45,6 +49,8 @@ pub struct GiftAction {
     pub amount: u32,
     pub file: String,
     pub volume: f32,
+    #[serde(default = "default_thank_you_message")]
+    pub thank_you_message: String,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -223,6 +229,7 @@ fn normalize_settings(mut settings: AppSettings) -> AppSettings {
     for action in &mut settings.actions {
         action.amount = action.amount.max(1);
         action.volume = action.volume.clamp(0.0, 1.0);
+        action.thank_you_message = action.thank_you_message.chars().take(180).collect();
     }
     if !valid_hex_color(&settings.accent) {
         settings.accent = palette(settings.palette).0;

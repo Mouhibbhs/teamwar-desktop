@@ -7,6 +7,7 @@ export type GiftAction = {
   amount: number;
   file: string;
   volume: number;
+  thankYouMessage: string;
 };
 
 export type Palette = {

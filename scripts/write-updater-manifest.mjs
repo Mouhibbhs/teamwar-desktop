@@ -20,7 +20,7 @@ const tag = `v${config.version}`;
 
 const manifest = {
   version: config.version,
-  notes: "Added four gifts with coin values and icons. Includes in-app updates from GitHub releases.",
+  notes: "Added customizable on-screen thank-you messages for gift-triggered live actions.",
   pub_date: new Date().toISOString(),
   platforms: {
     "windows-x86_64": {

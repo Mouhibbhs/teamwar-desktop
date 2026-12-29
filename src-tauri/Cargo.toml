@@ -1,6 +1,6 @@
 [package]
 name = "team-war-desktop"
-version = "2.1.2"
+version = "2.1.3"
 description = "Team War Desktop"
 authors = ["mouhib@ft9"]
 edition = "2021"

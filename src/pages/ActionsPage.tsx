@@ -14,7 +14,15 @@ export default function ActionsPage({ settings, onChange, onToast }: Props) {
     try {
       const video = await importVideo();
       if (!video) return;
-      const action = { id: video.file, name: video.name, trigger: "coins" as const, amount: 100, file: video.file, volume: 1 };
+      const action = {
+        id: video.file,
+        name: video.name,
+        trigger: "coins" as const,
+        amount: 100,
+        file: video.file,
+        volume: 1,
+        thankYouMessage: "Thank you, {user}!",
+      };
       onChange((current) => ({ ...current, actions: [...current.actions, action] }));
     } catch (error) {
       onToast("Could not add video: " + String(error));
@@ -85,6 +93,20 @@ export default function ActionsPage({ settings, onChange, onToast }: Props) {
             value={action.amount || ""}
             onChange={(event) => update(action.id, { amount: Math.max(0, Math.floor(Number(event.target.value))) })}
           />
+          <label className="field-label" htmlFor={`thank-you-${action.id}`}>THANK-YOU MESSAGE</label>
+          <textarea
+            id={`thank-you-${action.id}`}
+            className="glass-input action-thank-you"
+            aria-label="Thank-you message shown when a gift triggers this action"
+            value={action.thankYouMessage ?? "Thank you, {user}!"}
+            maxLength={180}
+            rows={2}
+            placeholder="Thank you, {user}!"
+            onChange={(event) => update(action.id, { thankYouMessage: event.target.value })}
+          />
+          <div className="card-sub action-message-help">
+            Shows on the action overlay. Use {"{user}"}, {"{gift}"}, or {"{coins}"}; leave blank to hide it.
+          </div>
           <div className="slider-row">
             <span>Volume</span>
             <span className="tabular">{Math.round(action.volume * 100)}%</span>
