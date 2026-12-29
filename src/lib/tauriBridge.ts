@@ -73,3 +73,23 @@ export async function hideToTray(settings: AppSettings): Promise<void> {
   await invoke("save_settings", { settings });
   await getCurrentWindow().hide();
 }
+
+export async function sendRoundCommand(action: "start" | "end"): Promise<void> {
+  if (isDesktop) await invoke("round_command", { action });
+}
+
+export async function getServerError(): Promise<string | null> {
+  return isDesktop ? invoke<string | null>("get_server_error") : null;
+}
+
+export async function importVideo(): Promise<{ file: string; name: string } | null> {
+  return invoke<{ file: string; name: string } | null>("import_video");
+}
+
+export async function deleteVideo(file: string): Promise<void> {
+  if (isDesktop) await invoke("delete_video", { file });
+}
+
+export async function testAction(id: string): Promise<void> {
+  if (isDesktop) await invoke("test_action", { id });
+}

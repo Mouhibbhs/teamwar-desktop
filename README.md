@@ -16,6 +16,10 @@ Get the current Windows x64 installer from [GitHub Releases](https://github.com/
 
 The app runs the local overlay server on port `8766`. Keep Team War running while streaming; closing the window hides it to the system tray. The Overview page shows the live overlay preview. Gift assignments, team labels, gift size, and F8 visibility changes sync to the stream overlay while the app is running.
 
+## Live actions
+
+Open **Live actions**, add an MP4 or WebM video, choose **Gift coins** or **Likes**, and set the amount. A like video plays every time the stream passes that many likes (every 1000: at 1000, 2000 and so on). Click **Copy actions link** and add it as a second Browser Source in OBS or Link source in TikTok LIVE Studio. A gift plays the video with the highest value it reaches (combo gifts count as their total), one video at a time. **Test in overlay** plays it without a gift. In OBS, enable **Control audio via OBS** on the source if you do not hear it. Videos are copied to `%APPDATA%\TeamWarDesktop\media`.
+
 ## Controls
 
 - **F8** toggles the stream overlay visibility.

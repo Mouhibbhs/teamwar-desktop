@@ -14,7 +14,7 @@ export default function MotionPage({ settings, onChange }: Props) {
         <label className="pill-toggle">
           <span>
             <strong>Enable animations</strong>
-            <small>Rolling edge, glow drift, and gift bobbing</small>
+            <small>App and stream overlay motion</small>
           </span>
           <input
             type="checkbox"
@@ -52,19 +52,8 @@ export default function MotionPage({ settings, onChange }: Props) {
       </section>
 
       <section className="glass-card rolling-border settings-card">
-        <div className="card-kicker">RENDER QUALITY</div>
-        <div className="card-sub">Choose a lighter or smoother desktop preview.</div>
-        <label className="field-label" htmlFor="render-mode">FRAME PACING</label>
-        <select
-          id="render-mode"
-          className="glass-input"
-          value={settings.renderMode}
-          onChange={(event) => onChange({ renderMode: Number(event.target.value) })}
-        >
-          <option value={0}>Low power · 30 FPS</option>
-          <option value={1}>Balanced · VSync</option>
-          <option value={2}>Smooth · VSync</option>
-        </select>
+        <div className="card-kicker">ROUNDS</div>
+        <div className="card-sub">How long each timed round lasts.</div>
         <label className="field-label" htmlFor="round-length">ROUND LENGTH</label>
         <select
           id="round-length"

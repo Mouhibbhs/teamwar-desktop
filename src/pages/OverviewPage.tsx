@@ -8,6 +8,7 @@ type Props = {
   palette: Palette;
   onSettingsChange: (patch: Partial<AppSettings>) => void;
   onToast: (message: string) => void;
+  onRound: (action: "start" | "end") => void;
 };
 
 function TeamCard({ team, teamName, gifts, palette, animations, onTeamNameChange }: {
@@ -53,7 +54,7 @@ function TeamCard({ team, teamName, gifts, palette, animations, onTeamNameChange
   );
 }
 
-export default function OverviewPage({ settings, gifts, palette, onSettingsChange, onToast }: Props) {
+export default function OverviewPage({ settings, gifts, palette, onSettingsChange, onToast, onRound }: Props) {
   return (
     <div className="page-stack">
       <section className="glass-card rolling-border overlay-preview">
@@ -159,20 +160,14 @@ export default function OverviewPage({ settings, gifts, palette, onSettingsChang
             <button
               type="button"
               className="pill-btn primary"
-              onClick={() => {
-                onSettingsChange({ roundActive: true });
-                onToast("Round started");
-              }}
+              onClick={() => onRound("start")}
             >
               Start round <span>F9</span>
             </button>
             <button
               type="button"
               className="pill-btn"
-              onClick={() => {
-                onSettingsChange({ roundActive: false });
-                onToast("Round ended");
-              }}
+              onClick={() => onRound("end")}
             >
               End round <span>F10</span>
             </button>

@@ -20,12 +20,10 @@
     redGifts: ['Rose', 'Money Gun', 'Whale', 'Hand Heart', 'Cap'],
     blueGifts: ['Ice Cream Cone', 'Galaxy', 'Leon the Kitten', 'Cowboy Hat', 'Disco Top Hat'],
     unknownGifts: 'ignore',   // ignore | red | blue
-    engineUrl: '',            // optional local gift relay; leave empty to read TikFinity directly
     tikfinityUrl: 'ws://localhost:21213/',
     hostUsername: '',         // your TikTok @name: lets you type !teamreset / !roundstart / !roundend in chat
     modCommands: true,        // moderators can use those commands too
     resetOnLive: true,        // start a new battle each time the stream goes live
-    controlKey: '',           // private remote-control channel (ntfy.sh topic); settings fills it in
   };
 
   const PREVIOUS_DEFAULT_GIFTS = [
@@ -104,24 +102,6 @@
     };
   }
 
-  // Remote control commands can arrive through a private relay. Only the
-  // supported actions are processed; no score or viewer data is relayed.
-  const RELAY = 'https://ntfy.sh/';
-  const REMOTE_ACTIONS = ['reset', 'startRound', 'endRound'];
-  function makeControlKey() {
-    const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
-    const bytes = new Uint8Array(24);
-    (root.crypto || require('node:crypto').webcrypto).getRandomValues(bytes);
-    return 'teamwar-' + Array.from(bytes, (b) => abc[b % abc.length]).join('');
-  }
-  function parseRemote(data) {
-    let m;
-    try { m = JSON.parse(data); } catch (e) { return null; }
-    if (!m || m.event !== 'message') return null;
-    const word = String(m.message || '').trim();
-    return REMOTE_ACTIONS.includes(word) ? word : null;
-  }
-
   // Call on every TikFinity live-status update. Returns true when a new stream just
   // started (offline -> live) and the battle should reset. Unknown -> live (e.g. the
   // overlay refreshed mid-stream) keeps the scores.
@@ -145,7 +125,6 @@
     return isHost || isMod ? action : null;
   }
 
-  // engineKinds: optional { giftName: 'punish' | 'help' } from an optional gift relay.
   const GIFT_NAME_ALIASES = [
     ['whale', 'whale diving'],
     ['hand heart', 'hand hearts'],
@@ -156,8 +135,7 @@
     const right = String(b || '').trim().toLowerCase();
     return left === right || GIFT_NAME_ALIASES.some((group) => group.includes(left) && group.includes(right));
   }
-  function teamFor(cfg, giftName, engineKinds) {
-    if (engineKinds && engineKinds[giftName]) return engineKinds[giftName] === 'help' ? 'blue' : 'red';
+  function teamFor(cfg, giftName) {
     if (cfg.redGifts.some((name) => sameGiftName(name, giftName))) return 'red';
     if (cfg.blueGifts.some((name) => sameGiftName(name, giftName))) return 'blue';
     return cfg.unknownGifts === 'red' || cfg.unknownGifts === 'blue' ? cfg.unknownGifts : null;
@@ -165,6 +143,28 @@
 
   function points(gift) {
     return Math.max(1, gift.diamonds) * Math.max(1, gift.count);
+  }
+
+  // The action with the highest coin threshold that this gift reaches, or null.
+  function pickAction(actions, gift) {
+    const coins = gift.diamonds * gift.count;
+    return (actions || [])
+      .filter((a) => a.file && a.trigger !== 'likes' && coins >= a.amount)
+      .sort((a, b) => b.amount - a.amount)[0] || null;
+  }
+
+  // TikFinity like message -> the actions whose "every N likes" mark was just passed.
+  // state.total remembers the stream's like count between messages.
+  function likeActions(actions, state, msg) {
+    if (!msg || msg.event !== 'like') return [];
+    const d = msg.data || msg;
+    const added = Number(d.likeCount) || 0;
+    const total = Number(d.totalLikeCount) || (state.total || 0) + added;
+    // No count yet, or it went down (new stream): only this message's likes are new.
+    const before = state.total === undefined || total < state.total ? Math.max(0, total - added) : state.total;
+    state.total = total;
+    return (actions || []).filter((a) => a.file && a.trigger === 'likes' && a.amount > 0
+      && Math.floor(total / a.amount) > Math.floor(before / a.amount));
   }
 
   function newState(cfg, now) {
@@ -205,6 +205,7 @@
   // Settles the current round now. Returns 'red' | 'blue' | 'tie'.
   // Timed rounds then wait for startRound (or restart at once with autoNextRound).
   function endRound(cfg, state, now) {
+    if (state.roundOver) return null;
     const { red, blue } = state.points;
     const winner = red === blue ? 'tie' : red > blue ? 'red' : 'blue';
     if (winner !== 'tie') state.wins[winner] += 1;
@@ -235,7 +236,7 @@
     return endRound(cfg, state, now);
   }
 
-  const api = { DEFAULTS, FONTS, merge, migrateGiftLists, encodeConfig, decodeConfig, parseTikfinity, teamFor, points, newState, addGift, board, share, checkRound, endRound, startRound, parseCommand, liveChange, makeControlKey, parseRemote, RELAY };
+  const api = { DEFAULTS, FONTS, merge, migrateGiftLists, encodeConfig, decodeConfig, parseTikfinity, teamFor, points, newState, addGift, board, share, checkRound, endRound, startRound, parseCommand, liveChange, pickAction, likeActions };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamWar = api;
 })(typeof window !== 'undefined' ? window : globalThis);

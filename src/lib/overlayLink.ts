@@ -1,7 +1,8 @@
 import type { AppSettings, Gift, Palette } from "../types/app";
 
 const LOCAL_OVERLAY_URL = "http://127.0.0.1:8766/overlay.html";
-export const OVERLAY_PREVIEW_URL = LOCAL_OVERLAY_URL + "?preview=1";
+export const OVERLAY_PREVIEW_URL = LOCAL_OVERLAY_URL;
+export const ACTIONS_OVERLAY_URL = "http://127.0.0.1:8766/actions.html";
 
 function encodeConfig(config: Record<string, unknown>): string {
   const bytes = new TextEncoder().encode(JSON.stringify(config));
@@ -31,12 +32,10 @@ export function buildOverlayLink(settings: AppSettings, gifts: Gift[], palette: 
     redGifts: gifts.filter((gift) => gift.red).map((gift) => gift.name),
     blueGifts: gifts.filter((gift) => gift.blue).map((gift) => gift.name),
     unknownGifts: "ignore",
-    engineUrl: "",
     tikfinityUrl: settings.tikfinity,
     hostUsername: /^your tiktok username$/i.test(streamer) ? "" : streamer,
     modCommands: true,
     resetOnLive: true,
-    controlKey: "",
   };
   return LOCAL_OVERLAY_URL + "#" + encodeConfig(config);
 }

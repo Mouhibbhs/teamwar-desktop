@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ColorEditorModal from "./components/ColorEditorModal";
 import SidebarDock from "./components/SidebarDock";
 import TitleBar from "./components/TitleBar";
 import ToastPill from "./components/ToastPill";
 import GiftLibraryPage from "./pages/GiftLibraryPage";
+import ActionsPage from "./pages/ActionsPage";
 import HotkeysPage from "./pages/HotkeysPage";
 import MotionPage from "./pages/MotionPage";
 import OverviewPage from "./pages/OverviewPage";
 import ThemeStudioPage from "./pages/ThemeStudioPage";
-import { isDesktop, getHotkeyStatus, listenForHotkeys, loadSettings, saveSettings, setHotkeysEnabled } from "./lib/tauriBridge";
+import { isDesktop, getHotkeyStatus, listenForHotkeys, loadSettings, saveSettings, setHotkeysEnabled, sendRoundCommand, getServerError } from "./lib/tauriBridge";
 import { PALETTES } from "./theme/palettes";
 import {
   DEFAULT_SETTINGS,
@@ -26,6 +27,7 @@ const PAGE_TITLES = [
   "Motion & Performance",
   "Hotkeys & Connection",
   "Theme Studio",
+  "Live Actions",
 ];
 
 function normalizeLoadedSettings(settings: AppSettings): AppSettings {
@@ -46,7 +48,8 @@ function normalizeLoadedSettings(settings: AppSettings): AppSettings {
     overlayScale: Math.min(2.2, Math.max(0.7, Number(settings.overlayScale) || 1)),
     giftScale: Math.min(1.5, Math.max(0.6, Number(settings.giftScale) || 1)),
     roundLength: Math.min(4, Math.max(0, Number(settings.roundLength) || 0)),
-    renderMode: Math.min(2, Math.max(0, Number(settings.renderMode) || 0)),
+    roundActive: false,
+    actions: Array.isArray(settings.actions) ? settings.actions : [],
     redTeamName: typeof settings.redTeamName === "string" ? settings.redTeamName : DEFAULT_SETTINGS.redTeamName,
     blueTeamName: typeof settings.blueTeamName === "string" ? settings.blueTeamName : DEFAULT_SETTINGS.blueTeamName,
     redGifts,
@@ -58,6 +61,8 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>({ ...DEFAULT_SETTINGS });
   const [page, setPage] = useState<PageId>(0);
   const [loaded, setLoaded] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [roundStartedAt, setRoundStartedAt] = useState(0);
   const [editorOpen, setEditorOpen] = useState(false);
   const [hotkeyStatus, setHotkeyStatus] = useState<HotkeyStatus>({
     enabled: false,
@@ -114,17 +119,40 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const onHotkey = useCallback((key: HotkeyName) => {
-    setSettings((current) => {
-      if (!current.hotkeys) return current;
-      if (key === "f8") return { ...current, overlayVisible: !current.overlayVisible };
-      if (key === "f9") return { ...current, roundActive: true };
-      return { ...current, roundActive: false };
-    });
-    if (key === "f8") notify("Overlay visibility toggled");
-    if (key === "f9") notify("Round started");
-    if (key === "f10") notify("Round ended");
+  useEffect(() => {
+    void getServerError().then(setServerError).catch(() => {});
+  }, []);
+
+  const runRound = useCallback((action: "start" | "end") => {
+    setSettings((current) => ({ ...current, roundActive: action === "start" }));
+    setRoundStartedAt(Date.now());
+    notify(action === "start" ? "Round started" : "Round ended");
+    void sendRoundCommand(action).catch(() => notify("Could not reach the overlay"));
   }, [notify]);
+
+  // A timed round ends by itself in the overlay, so clear the app's chip too.
+  useEffect(() => {
+    const seconds = [0, 60, 180, 300, 600][settings.roundLength] ?? 0;
+    if (!settings.roundActive || !seconds) return;
+    const timer = window.setTimeout(
+      () => setSettings((current) => ({ ...current, roundActive: false })),
+      seconds * 1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [settings.roundActive, settings.roundLength, roundStartedAt]);
+
+  const hotkeysOn = useRef(settings.hotkeys);
+  hotkeysOn.current = settings.hotkeys;
+
+  const onHotkey = useCallback((key: HotkeyName) => {
+    if (!hotkeysOn.current) return;
+    if (key === "f8") {
+      setSettings((current) => ({ ...current, overlayVisible: !current.overlayVisible }));
+      notify("Overlay visibility toggled");
+    } else {
+      runRound(key === "f9" ? "start" : "end");
+    }
+  }, [notify, runRound]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -257,15 +285,19 @@ export default function App() {
         <main className="workspace">
           <div className="crumb">TEAM WAR <span>/</span> {PAGE_TITLES[page]}</div>
           <h1 className="page-title">{PAGE_TITLES[page]}</h1>
-          {page === 0 && (
+          {serverError && <div className="hotkey-status warning">{serverError}</div>}
+          {/* Stays mounted so the preview keeps counting gifts on other pages. */}
+          <div hidden={page !== 0}>
             <OverviewPage
               settings={settings}
               gifts={gifts}
               palette={activePalette}
               onSettingsChange={updateSettings}
               onToast={notify}
+              onRound={runRound}
             />
-          )}
+          </div>
+          {page === 5 && <ActionsPage settings={settings} onChange={setSettings} onToast={notify} />}
           {page === 1 && <GiftLibraryPage gifts={gifts} onToggle={toggleGift} />}
           {page === 2 && <MotionPage settings={settings} onChange={updateSettings} />}
           {page === 3 && (

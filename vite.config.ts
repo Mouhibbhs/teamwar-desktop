@@ -1,10 +1,13 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   root: "desktop-ui",
   publicDir: "../public",
   plugins: [react()],
+  // The source folder sits outside the Vite root.
+  resolve: { alias: { "/src": fileURLToPath(new URL("./src", import.meta.url)) } },
   clearScreen: false,
   server: {
     host: "127.0.0.1",

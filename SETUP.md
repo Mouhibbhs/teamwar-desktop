@@ -17,6 +17,15 @@
 
 Team War serves the overlay from this PC on port `8766`. Keep Team War running during the stream. The window may be hidden to the tray.
 
+## Live video actions
+
+1. Open **Live Actions** and click **Add video (MP4 / WebM)**.
+2. Choose **Gift coins** or **Likes**, set the threshold, and adjust volume.
+3. Click **Test in overlay** to preview the video.
+4. Click **Copy actions link** and add it as a second OBS Browser Source or TikTok LIVE Studio Link source.
+
+Gift actions play the video with the highest threshold reached by the gift's total coin value. Like actions play each time the stream crosses the selected like count. Imported videos are stored in `%APPDATA%\TeamWarDesktop\media`. In OBS, enable **Control audio via OBS** on the actions source to hear its audio.
+
 ## Hotkeys and tray
 
 - **F8** hides or restores the stream overlay.

@@ -62,6 +62,7 @@
     text-shadow: 0 1px 2px #000; pointer-events: none; animation: points-rise 1.8s ease-out forwards; }
   @keyframes points-rise { from { opacity: 1; transform: translateY(10px) scale(1.1); }
     to { opacity: 0; transform: translateY(-28px) scale(1); } }
+  body.no-motion * { animation: none !important; transition: none !important; }
   .gift-showcase-list { position: absolute; z-index: 2; top: 20px; left: 10px; right: 10px; display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 76px; gap: 3px 2px; align-content: start; }
   .gift-showcase { position: relative; top: auto; left: auto; min-width: 0; justify-items: center;
@@ -227,30 +228,11 @@
     $('clock').innerHTML = `<b>${m}:${String(sec).padStart(2, '0')}</b>ROUND ${state.round}`;
   }
 
-  const giftImages = {
-    'rose': 'rose.png',
-    'money gun': 'money-gun.png',
-    'whale': 'whale-diving.png',
-    'whale diving': 'whale-diving.png',
-    'hand heart': 'hand-heart.png',
-    'hand hearts': 'hand-heart.png',
-    'galaxy': 'galaxy.png',
-    'ice cream cone': 'ice-cream-cone.png',
-    'leon the kitten': 'leon-the-kitten.png',
-    'cowboy hat': 'pink-cowboy.png',
-    'pink cowboy': 'pink-cowboy.png',
-    'disco top hat': 'disco-top-hat.png',
-    'finger heart': 'finger-heart.png',
-    'doughnut': 'doughnut.png',
-    'cap': 'cap.png',
-    'confetti': 'confetti.png',
-    'corgi': 'corgi.png',
-    'tiktok': 'tiktok.png',
-    'shield': 'shield.png',
-    'heart me': 'heart-me.png',
-  };
+  let giftImages = {};
+  const aliases = { 'whale diving': 'whale', 'hand hearts': 'hand heart', 'pink cowboy': 'cowboy hat' };
   function giftImage(name, team) {
-    const file = giftImages[String(name || '').trim().toLowerCase()] || (team === 'red' ? 'rose.png' : 'ice-cream-cone.png');
+    const key = String(name || '').trim().toLowerCase();
+    const file = giftImages[key] || giftImages[aliases[key]] || (team === 'red' ? 'rose.png' : 'ice-cream-cone.png');
     return file ? new URL('assets/gifts/' + file, document.baseURI).href : '';
   }
   function makeGiftFloat(team, giftName, showcase) {
@@ -330,9 +312,8 @@
   }
 
   // ---------- gifts ----------
-  let engineKinds = null;
   function onGift(gift, forcedTeam) {
-    const team = forcedTeam || TW.teamFor(cfg, gift.giftName, engineKinds);
+    const team = forcedTeam || TW.teamFor(cfg, gift.giftName);
     if (!team) return;
     const p = TW.addGift(state, team, gift);
     save();
@@ -343,12 +324,17 @@
   // Keep each team's complete gift list visible, even while chat is quiet.
   updateGiftShowcase('red', cfg.redGifts);
   updateGiftShowcase('blue', cfg.blueGifts);
+  fetch('shared/gifts.json').then((r) => r.json()).then((list) => {
+    giftImages = Object.fromEntries(list.map((g) => [g.name.toLowerCase(), g.file]));
+    updateGiftShowcase('red', cfg.redGifts);
+    updateGiftShowcase('blue', cfg.blueGifts);
+  }).catch(() => {});
 
   // The desktop app shares visibility and gift selections with this page while it runs.
   const desktopOverlayServer = ['127.0.0.1', 'localhost'].includes(location.hostname) && location.port === '8766';
   if (desktopOverlayServer) {
     let syncBusy = false;
-    let currentRoundActive = null;
+    let lastRoundId = null;
     let redGiftSnapshot = JSON.stringify(cfg.redGifts);
     let blueGiftSnapshot = JSON.stringify(cfg.blueGifts);
     async function syncDesktopSettings() {
@@ -424,11 +410,11 @@
           save();
           renderClock();
         }
-        if (typeof data.roundActive === 'boolean') {
-          if (currentRoundActive !== null && data.roundActive !== currentRoundActive) {
-            if (data.roundActive) startRound(); else endRound();
-          }
-          currentRoundActive = data.roundActive;
+        document.body.classList.toggle('no-motion', data.animations === false);
+        const command = data.roundCommand;
+        if (command && command.id !== lastRoundId) {
+          if (lastRoundId !== null) runCommand(command.action);
+          lastRoundId = command.id;
         }
       } catch (e) {} finally {
         syncBusy = false;
@@ -438,41 +424,11 @@
     setInterval(syncDesktopSettings, 500);
   }
 
-  // Gift relay (optional, advanced): a local server that says which gifts are punish/help.
-  if (cfg.engineUrl) {
-    fetch(cfg.engineUrl.replace(/\/$/, '') + '/effects').then((r) => r.json()).then((fx) => {
-      engineKinds = {};
-      for (const [gift, id] of Object.entries(fx.gifts || {})) if (fx.effects[id]) engineKinds[gift] = fx.effects[id].kind;
-    }).catch(() => {});
-  }
-
-  // Relay mode: the relay already listens to TikFinity, so it is the only gift
-  // source (no double counting), and its simulator gifts show up here too.
   let connected = false;
-  if (cfg.engineUrl) {
-    const es = new EventSource(cfg.engineUrl.replace(/\/$/, '') + '/events');
-    es.onopen = () => { connected = true; status('engine'); };
-    es.onerror = () => { connected = false; status('engine'); };
-    es.onmessage = (m) => {
-      try {
-        const data = JSON.parse(m.data);
-        if (data.teampoints) onGift({ user: data.teampoints.user || 'someone', avatar: '', giftName: 'TikFinity action',
-          diamonds: Number(data.teampoints.points) || 1, count: 1 }, data.teampoints.team);
-        if (typeof data.live === 'boolean') onLive(data.live);
-        if (data.chat) runCommand(TW.parseCommand(cfg, { event: 'chat', data: data.chat }));
-        if (data.teamwar === 'reset') resetAll();
-        if (data.teamwar === 'endRound') endRound();
-        if (data.teamwar === 'startRound') startRound();
-        if (data.gift) onGift({ user: data.gift.user, avatar: data.gift.avatar || '', giftName: data.gift.giftName || '',
-          diamonds: Number(data.gift.diamonds) || 0, count: Number(data.gift.count) || 1 });
-      } catch (e) {}
-    };
-  }
 
   // TikFinity (direct mode)
   let tikfinitySocket = null;
   function connect() {
-    if (cfg.engineUrl) return;
     let ws;
     try { ws = new WebSocket(cfg.tikfinityUrl); } catch (e) { return setTimeout(connect, 5000); }
     tikfinitySocket = ws;
@@ -494,19 +450,12 @@
     };
     ws.onerror = () => {};
   }
-  function status(src) {
-    const name = src === 'engine' || cfg.engineUrl ? 'gift relay' : 'TikFinity';
+  function status() {
+    const name = 'TikFinity';
     $('conn').textContent = connected ? `● ${name} connected` : `○ ${name} not connected (test buttons still work)`;
   }
   status();
   connect();
-
-  // Remote control commands can arrive through a private ntfy.sh channel.
-  // Only "reset", "startRound" and "endRound" do anything; the browser reconnects by itself.
-  if (cfg.controlKey) {
-    const remote = new EventSource(TW.RELAY + encodeURIComponent(cfg.controlKey) + '/sse');
-    remote.onmessage = (m) => runCommand(TW.parseRemote(m.data));
-  }
 
   // Test gifts from the settings page (same browser) or the buttons below
   const bc = 'BroadcastChannel' in window ? new BroadcastChannel('teamwar') : null;
@@ -522,12 +471,12 @@
     onGift({ user: testNames[t][Math.floor(Math.random() * 3)], avatar: '', giftName: 'Test', diamonds: Number(b.dataset.d), count: 1 }, t);
   });
   function runCommand(cmd) {
-    if (cmd === 'reset') resetAll(); else if (cmd === 'startRound') startRound(); else if (cmd === 'endRound') endRound();
+    if (cmd === 'reset') resetAll(); else if (cmd === 'start' || cmd === 'startRound') startRound(); else if (cmd === 'end' || cmd === 'endRound') endRound();
   }
   function resetAll() { const lastLive = state.lastLive; state = TW.newState(cfg, Date.now()); state.lastLive = lastLive; save(); render(); }
   // TikFinity live status: a new stream (offline -> live) starts a new battle.
   function onLive(isLive) { if (TW.liveChange(cfg, state, isLive)) resetAll(); else save(); }
-  function endRound() { const w = TW.endRound(cfg, state, Date.now()); save(); render(); banner(w); }
+  function endRound() { const w = TW.endRound(cfg, state, Date.now()); if (!w) return; save(); render(); banner(w); }
   function startRound() {
     TW.startRound(cfg, state, Date.now());
     save();
@@ -559,42 +508,6 @@
       runHotkey(key === 'F8' ? 'toggleOverlay' : key === 'F9' ? 'startRound' : 'endRound');
     }, true);
   }
-  // The local launcher registers these as Windows global hotkeys and relays
-  // them here, so OBS/browser focus is not required while that server is open.
-  if (['127.0.0.1', 'localhost'].includes(location.hostname) && location.port === '8765') {
-    let lastHotkeyId = 0;
-    let hotkeysReady = false;
-    let hotkeyPollBusy = false;
-    async function pollGlobalHotkeys() {
-      if (hotkeyPollBusy) return;
-      hotkeyPollBusy = true;
-      try {
-        const path = hotkeysReady
-          ? '/__teamwar-hotkeys?after=' + lastHotkeyId
-          : '/__teamwar-hotkeys?init=1';
-        const response = await fetch(path, { cache: 'no-store' });
-        if (!response.ok) return;
-        const data = await response.json();
-        if (!hotkeysReady) {
-          lastHotkeyId = Number(data.latest) || 0;
-          hotkeysReady = true;
-          return;
-        }
-        for (const event of data.events || []) {
-          const id = Number(event.id) || 0;
-          if (id <= lastHotkeyId) continue;
-          lastHotkeyId = id;
-          runHotkey(event.action);
-        }
-        lastHotkeyId = Math.max(lastHotkeyId, Number(data.latest) || 0);
-      } catch (e) {} finally {
-        hotkeyPollBusy = false;
-      }
-    }
-    pollGlobalHotkeys();
-    setInterval(pollGlobalHotkeys, 200);
-  }
-
   // demo mode: random gifts every ~1.5s
   if (params.get('demo') === '1') setInterval(() => {
     const t = Math.random() < 0.55 ? 'red' : 'blue';

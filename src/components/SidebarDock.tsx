@@ -4,6 +4,7 @@ import { PALETTES } from "../theme/palettes";
 const NAV_ITEMS: { id: PageId; code: string; label: string }[] = [
   { id: 0, code: "OV", label: "Overview" },
   { id: 1, code: "G", label: "Gift library" },
+  { id: 5, code: "LA", label: "Live actions" },
   { id: 2, code: "FX", label: "Motion & performance" },
   { id: 3, code: "HK", label: "Hotkeys & connection" },
   { id: 4, code: "TH", label: "Theme studio" },

@@ -1,241 +1,73 @@
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
-    net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    thread,
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WindowEvent,
 };
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, ShortcutState};
 
-const PALETTE_ACCENTS: [&str; 10] = [
-    "#00D9FF", "#9E4FFF", "#FF2647", "#14E68F", "#FFAD14", "#94E0FF", "#FF428C", "#8CFF26",
-    "#FF804D", "#669EFA",
-];
-const PALETTE_REDS: [&str; 10] = [
-    "#F5335C", "#FA4075", "#FF294A", "#F53D61", "#F5335C", "#FA3B61", "#FF3D63", "#FA4061",
-    "#F04D63", "#F04D63",
-];
-const PALETTE_BLUES: [&str; 10] = [
-    "#1AC2F5", "#6B6BFF", "#2EA1F0", "#1AC2F5", "#1FBDED", "#217AFA", "#2EB8F5", "#1AB8F0",
-    "#57B8F2", "#57B8F2",
-];
 const HOTKEYS: [&str; 3] = ["F8", "F9", "F10"];
-const OVERLAY_PORT: u16 = 8766;
 
-#[derive(Serialize)]
+mod server;
+
+const PALETTE_COUNT: usize = 10;
+
+fn palette(index: usize) -> (String, String, String) {
+    let all: serde_json::Value =
+        serde_json::from_str(include_str!("../../shared/palettes.json")).expect("palettes.json");
+    let color = |key: &str| all[index][key].as_str().unwrap_or("#00D9FF").to_string();
+    (color("accent"), color("red"), color("blue"))
+}
+
+fn coins() -> String {
+    "coins".to_string()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct OverlaySyncState {
-    overlay_visible: bool,
-    round_active: bool,
-    red_color: String,
-    blue_color: String,
-    panel_opacity: f32,
-    overlay_scale: f32,
-    gift_scale: f32,
-    round_seconds: u32,
-    red_team_name: String,
-    blue_team_name: String,
-    red_gifts: Vec<String>,
-    blue_gifts: Vec<String>,
-    tikfinity_url: String,
+pub struct GiftAction {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "coins")]
+    pub trigger: String,
+    #[serde(alias = "minCoins")]
+    pub amount: u32,
+    pub file: String,
+    pub volume: f32,
 }
 
-struct OverlayFiles {
-    root: PathBuf,
-    gifts: PathBuf,
+#[derive(Clone, Default, Serialize)]
+pub struct Signal {
+    pub id: u64,
+    pub action: String,
 }
 
-fn overlay_files(app: &AppHandle) -> Result<OverlayFiles, String> {
-    let bundled_root = app
-        .path()
-        .resource_dir()
-        .map_err(|error| error.to_string())?
-        .join("team-war-overlay");
-    if bundled_root.join("overlay.html").is_file() {
-        return Ok(OverlayFiles {
-            gifts: bundled_root.join("assets").join("gifts"),
-            root: bundled_root,
-        });
-    }
-
-    // Tauri dev mode serves the same checked-in overlay files without a bundle copy.
-    let source_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or_else(|| "Could not locate the project root".to_string())?;
-    Ok(OverlayFiles {
-        root: source_root.to_path_buf(),
-        gifts: source_root.join("public").join("assets").join("gifts"),
-    })
-}
-
-fn requested_overlay_file(target: &str, files: &OverlayFiles) -> Option<(PathBuf, &'static str)> {
-    let path = target.split('?').next().unwrap_or("/");
-    match path {
-        "/" | "/overlay.html" => {
-            Some((files.root.join("overlay.html"), "text/html; charset=utf-8"))
-        }
-        "/teamwar-core.js" => Some((
-            files.root.join("teamwar-core.js"),
-            "text/javascript; charset=utf-8",
-        )),
-        _ => {
-            let name = path.strip_prefix("/assets/gifts/")?;
-            if name.is_empty()
-                || name.contains('/')
-                || name.contains('\\')
-                || !name.ends_with(".png")
-            {
-                return None;
-            }
-            Some((files.gifts.join(name), "image/png"))
-        }
+impl Signal {
+    // Time based, so an overlay never mistakes a command after an app restart for an old one.
+    fn send(&mut self, action: String) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|time| time.as_millis() as u64)
+            .unwrap_or(0);
+        self.id = now.max(self.id + 1);
+        self.action = action;
     }
 }
 
-fn gift_display_name(file: &str) -> String {
-    let name = match file {
-        "rose.png" => "Rose",
-        "money-gun.png" => "Money Gun",
-        "whale-diving.png" => "Whale",
-        "hand-heart.png" => "Hand Heart",
-        "cap.png" => "Cap",
-        "ice-cream-cone.png" => "Ice Cream Cone",
-        "galaxy.png" => "Galaxy",
-        "leon-the-kitten.png" => "Leon the Kitten",
-        "pink-cowboy.png" => "Cowboy Hat",
-        "disco-top-hat.png" => "Disco Top Hat",
-        "finger-heart.png" => "Finger Heart",
-        "doughnut.png" => "Doughnut",
-        "hand-hearts.png" => "Hand Hearts",
-        "confetti.png" => "Confetti",
-        "corgi.png" => "Corgi",
-        "tiktok.png" => "TikTok",
-        "shield.png" => "Shield",
-        "heart-me.png" => "Heart Me",
-        _ => return file.trim_end_matches(".png").replace('-', " "),
-    };
-    name.to_string()
-}
-
-fn overlay_sync_state(settings: &AppSettings) -> OverlaySyncState {
-    OverlaySyncState {
-        overlay_visible: settings.overlay_visible,
-        round_active: settings.round_active,
-        red_color: PALETTE_REDS[settings.palette].to_string(),
-        blue_color: PALETTE_BLUES[settings.palette].to_string(),
-        panel_opacity: settings.panel_opacity,
-        overlay_scale: settings.overlay_scale,
-        gift_scale: settings.gift_scale,
-        round_seconds: [0, 60, 180, 300, 600][settings.round_length as usize],
-        red_team_name: settings.red_team_name.clone(),
-        blue_team_name: settings.blue_team_name.clone(),
-        red_gifts: settings
-            .red_gifts
-            .iter()
-            .map(|file| gift_display_name(file))
-            .collect(),
-        blue_gifts: settings
-            .blue_gifts
-            .iter()
-            .map(|file| gift_display_name(file))
-            .collect(),
-        tikfinity_url: settings.tikfinity.clone(),
-    }
-}
-
-fn handle_overlay_request(
-    mut stream: TcpStream,
-    files: &OverlayFiles,
-    settings: &Arc<Mutex<AppSettings>>,
-) -> std::io::Result<()> {
-    let (method, target) = {
-        let mut reader = BufReader::new(&mut stream);
-        let mut request_line = String::new();
-        reader.read_line(&mut request_line)?;
-        let mut parts = request_line.split_whitespace();
-        let method = parts.next().unwrap_or("").to_string();
-        let target = parts.next().unwrap_or("/").to_string();
-        let mut header = String::new();
-        loop {
-            header.clear();
-            if reader.read_line(&mut header)? == 0 || header == "\r\n" || header == "\n" {
-                break;
-            }
-        }
-        (method, target)
-    };
-
-    if method != "GET" && method != "HEAD" {
-        stream.write_all(
-            b"HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )?;
-        return Ok(());
-    }
-
-    if target.split('?').next() == Some("/__teamwar/state") {
-        let state = settings
-            .lock()
-            .map_err(|_| std::io::Error::other("overlay state lock was poisoned"))?;
-        let body =
-            serde_json::to_vec(&overlay_sync_state(&state)).map_err(std::io::Error::other)?;
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-            body.len()
-        )?;
-        if method == "GET" {
-            stream.write_all(&body)?;
-        }
-        return Ok(());
-    }
-
-    let Some((path, content_type)) = requested_overlay_file(&target, files) else {
-        stream.write_all(
-            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )?;
-        return Ok(());
-    };
-    let Ok(contents) = fs::read(path) else {
-        stream.write_all(
-            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )?;
-        return Ok(());
-    };
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
-        contents.len()
-    )?;
-    if method == "GET" {
-        stream.write_all(&contents)?;
-    }
-    Ok(())
-}
-
-fn start_overlay_server(app: &AppHandle, settings: Arc<Mutex<AppSettings>>) -> Result<(), String> {
-    let files = overlay_files(app)?;
-    let listener = TcpListener::bind(("127.0.0.1", OVERLAY_PORT)).map_err(|error| {
-        format!("Could not start the overlay server on port {OVERLAY_PORT}: {error}")
-    })?;
-    thread::Builder::new()
-        .name("team-war-overlay-server".to_string())
-        .spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let _ = handle_overlay_request(stream, &files, &settings);
-            }
-        })
-        .map_err(|error| error.to_string())?;
-    Ok(())
+#[derive(Default)]
+pub struct Signals {
+    pub round: Signal,
+    pub test: Signal,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -254,22 +86,23 @@ pub struct AppSettings {
     pub overlay_scale: f32,
     pub gift_scale: f32,
     pub round_length: u8,
-    pub render_mode: u8,
     pub red_team_name: String,
     pub blue_team_name: String,
     pub streamer: String,
     pub tikfinity: String,
     pub red_gifts: Vec<String>,
     pub blue_gifts: Vec<String>,
+    pub actions: Vec<GiftAction>,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            actions: Vec::new(),
             palette: 0,
             custom_color: false,
-            accent: PALETTE_ACCENTS[0].to_string(),
-            original_color: PALETTE_ACCENTS[0].to_string(),
+            accent: palette(0).0,
+            original_color: palette(0).0,
             panel_opacity: 0.74,
             animation_speed: 1.2,
             animations: true,
@@ -279,7 +112,6 @@ impl Default for AppSettings {
             overlay_scale: 1.0,
             gift_scale: 1.0,
             round_length: 0,
-            render_mode: 0,
             red_team_name: "PUNISHERS".to_string(),
             blue_team_name: "HELPERS".to_string(),
             streamer: "Your TikTok username".to_string(),
@@ -326,6 +158,8 @@ struct RuntimeState {
     settings: Arc<Mutex<AppSettings>>,
     hotkey_status: Mutex<HotkeyStatus>,
     is_quitting: AtomicBool,
+    signals: Arc<Mutex<Signals>>,
+    server_error: Mutex<Option<String>>,
     settings_path: PathBuf,
 }
 
@@ -344,6 +178,8 @@ impl RuntimeState {
             }),
             settings: Arc::new(Mutex::new(settings)),
             is_quitting: AtomicBool::new(false),
+            signals: Arc::default(),
+            server_error: Mutex::new(None),
             settings_path,
         }
     }
@@ -358,21 +194,25 @@ fn settings_paths() -> Result<(PathBuf, PathBuf), String> {
 }
 
 fn normalize_settings(mut settings: AppSettings) -> AppSettings {
-    settings.palette = settings.palette.min(PALETTE_ACCENTS.len() - 1);
+    settings.palette = settings.palette.min(PALETTE_COUNT - 1);
     settings.panel_opacity = settings.panel_opacity.clamp(0.65, 0.82);
     settings.animation_speed = settings.animation_speed.clamp(0.1, 2.0);
     settings.overlay_scale = settings.overlay_scale.clamp(0.7, 2.2);
     settings.gift_scale = settings.gift_scale.clamp(0.6, 1.5);
     settings.round_length = settings.round_length.min(4);
-    settings.render_mode = settings.render_mode.min(2);
+    settings.actions.retain(|action| server::is_media_name(&action.file));
+    for action in &mut settings.actions {
+        action.amount = action.amount.max(1);
+        action.volume = action.volume.clamp(0.0, 1.0);
+    }
     if !valid_hex_color(&settings.accent) {
-        settings.accent = PALETTE_ACCENTS[settings.palette].to_string();
+        settings.accent = palette(settings.palette).0;
     }
     if !valid_hex_color(&settings.original_color) {
         settings.original_color = settings.accent.clone();
     }
     if !settings.custom_color {
-        settings.accent = PALETTE_ACCENTS[settings.palette].to_string();
+        settings.accent = palette(settings.palette).0;
     }
     settings
 }
@@ -399,7 +239,7 @@ fn rgb_component(value: Option<&String>, fallback: u8) -> u8 {
 }
 
 fn color_from_ini(values: &std::collections::HashMap<String, String>, palette: usize) -> String {
-    let fallback = PALETTE_ACCENTS[palette];
+    let fallback = self::palette(palette).0;
     let clean = fallback.trim_start_matches('#');
     let fallback_rgb = (
         u8::from_str_radix(&clean[0..2], 16).unwrap_or(0),
@@ -424,7 +264,7 @@ fn parse_ini(contents: &str) -> AppSettings {
         .get("palette")
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(0)
-        .min(PALETTE_ACCENTS.len() - 1);
+        .min(PALETTE_COUNT - 1);
     settings.custom_color = values
         .get("custom_color")
         .map(|value| parse_bool(value, false))
@@ -433,7 +273,7 @@ fn parse_ini(contents: &str) -> AppSettings {
     settings.original_color = if settings.custom_color {
         settings.accent.clone()
     } else {
-        PALETTE_ACCENTS[settings.palette].to_string()
+        palette(settings.palette).0
     };
     if let Some(value) = values
         .get("panel_opacity")
@@ -467,9 +307,6 @@ fn parse_ini(contents: &str) -> AppSettings {
         .and_then(|v| v.parse::<u8>().ok())
     {
         settings.round_length = value;
-    }
-    if let Some(value) = values.get("render_mode").and_then(|v| v.parse::<u8>().ok()) {
-        settings.render_mode = value;
     }
     if let Some(value) = values.get("streamer") {
         settings.streamer = value.clone();
@@ -509,9 +346,6 @@ fn save_settings_file(path: &Path, settings: &AppSettings) -> Result<(), String>
     let temporary = path.with_extension("json.tmp");
     let json = serde_json::to_vec_pretty(settings).map_err(|error| error.to_string())?;
     fs::write(&temporary, json).map_err(|error| error.to_string())?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
     fs::rename(temporary, path).map_err(|error| error.to_string())
 }
 
@@ -521,10 +355,18 @@ fn load_or_migrate_settings() -> Result<(AppSettings, PathBuf), String> {
         fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
     if json_path.exists() {
-        let contents = fs::read_to_string(&json_path).map_err(|error| error.to_string())?;
-        let settings =
-            serde_json::from_str::<AppSettings>(&contents).map_err(|error| error.to_string())?;
-        return Ok((normalize_settings(settings), json_path));
+        let contents = fs::read(&json_path).map_err(|error| error.to_string())?;
+        match serde_json::from_slice::<AppSettings>(&contents) {
+            Ok(settings) => return Ok((normalize_settings(settings), json_path)),
+            // Keep the broken file for recovery and start with defaults.
+            Err(_) => {
+                fs::rename(&json_path, json_path.with_extension("json.broken"))
+                    .map_err(|error| error.to_string())?;
+                let settings = AppSettings::default();
+                save_settings_file(&json_path, &settings)?;
+                return Ok((settings, json_path));
+            }
+        }
     }
     let settings = if ini_path.exists() {
         let backup_path = ini_path.with_extension("ini.backup");
@@ -635,6 +477,81 @@ fn set_hotkeys_enabled(
     Ok(status)
 }
 
+#[tauri::command]
+fn round_command(action: String, state: State<'_, RuntimeState>) -> Result<(), String> {
+    let mut signals = state.signals.lock().map_err(|error| error.to_string())?;
+    signals.round.send(action);
+    Ok(())
+}
+
+#[tauri::command]
+fn test_action(id: String, state: State<'_, RuntimeState>) -> Result<(), String> {
+    let mut signals = state.signals.lock().map_err(|error| error.to_string())?;
+    signals.test.send(id);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_server_error(state: State<'_, RuntimeState>) -> Option<String> {
+    state.server_error.lock().ok().and_then(|error| error.clone())
+}
+
+#[derive(Serialize)]
+struct ImportedVideo {
+    file: String,
+    name: String,
+}
+
+fn media_folder(state: &RuntimeState) -> PathBuf {
+    state.settings_path.with_file_name("media")
+}
+
+// Async so the blocking file dialog stays off the main thread.
+#[tauri::command]
+async fn import_video(
+    app: AppHandle,
+    state: State<'_, RuntimeState>,
+) -> Result<Option<ImportedVideo>, String> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("Video", &["mp4", "webm"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let source = picked.into_path().map_err(|error| error.to_string())?;
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let file = format!("{stamp}.{extension}");
+    if !server::is_media_name(&file) {
+        return Err("Choose an MP4 or WebM video".to_string());
+    }
+    let folder = media_folder(&state);
+    fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    fs::copy(&source, folder.join(&file)).map_err(|error| error.to_string())?;
+    let name = source
+        .file_stem()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| file.clone());
+    Ok(Some(ImportedVideo { file, name }))
+}
+
+#[tauri::command]
+fn delete_video(file: String, state: State<'_, RuntimeState>) -> Result<(), String> {
+    if !server::is_media_name(&file) {
+        return Err("Unknown video".to_string());
+    }
+    fs::remove_file(media_folder(&state).join(file)).map_err(|error| error.to_string())
+}
+
 fn restore_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -645,6 +562,8 @@ fn restore_window(app: &AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| restore_window(app)))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -667,16 +586,27 @@ pub fn run() {
             load_settings,
             save_settings,
             get_hotkey_status,
-            set_hotkeys_enabled
+            set_hotkeys_enabled,
+            round_command,
+            test_action,
+            get_server_error,
+            import_video,
+            delete_video
         ])
         .setup(|app| {
             let (settings, settings_path) =
                 load_or_migrate_settings().map_err(|error| std::io::Error::other(error))?;
             let runtime = RuntimeState::new(settings.clone(), settings_path);
             let live_settings = Arc::clone(&runtime.settings);
+            let signals = Arc::clone(&runtime.signals);
+            let media = media_folder(&runtime);
             app.manage(runtime);
-            if let Err(error) = start_overlay_server(app.handle(), live_settings) {
-                eprintln!("Overlay server was not started: {error}");
+            if let Err(error) = server::start(app.handle(), live_settings, signals, media) {
+                if let Some(state) = app.try_state::<RuntimeState>() {
+                    if let Ok(mut current) = state.server_error.lock() {
+                        *current = Some(error);
+                    }
+                }
             }
             if settings.hotkeys {
                 let status = configure_hotkeys(app.handle(), true);

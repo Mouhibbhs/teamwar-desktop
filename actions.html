@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Team War Live Actions</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  video { width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
+  video.playing { visibility: visible; }
+</style>
+</head>
+<body>
+<video id="player" playsinline preload="auto"></video>
+<script src="teamwar-core.js"></script>
+<script>
+(function () {
+  const TW = window.TeamWar;
+  const player = document.getElementById('player');
+  const queue = [];
+  let actions = [];
+  let visible = true;
+  let playing = false;
+  let socket = null;
+  let tikfinityUrl = '';
+  let lastTestId = null;
+  const likes = {};
+
+  function next() {
+    player.classList.remove('playing');
+    const action = queue.shift();
+    playing = !!action;
+    if (!action) return;
+    player.src = 'media/' + action.file;
+    player.volume = action.volume;
+    player.muted = false;
+    player.classList.add('playing');
+    // A normal browser tab may block sound until clicked; play muted rather than not at all.
+    player.play().catch(() => {
+      player.muted = true;
+      player.play().catch(next);
+    });
+  }
+  player.onended = next;
+  player.onerror = next;
+
+  function enqueue(action) {
+    if (!action || !visible || queue.length >= 20) return;
+    queue.push(action);
+    if (!playing) next();
+  }
+
+  function connect(url) {
+    const ws = new WebSocket(url);
+    socket = ws;
+    ws.onmessage = (m) => {
+      try {
+        const msg = JSON.parse(m.data);
+        TW.likeActions(actions, likes, msg).forEach(enqueue);
+        const gift = TW.parseTikfinity(msg);
+        if (gift) enqueue(TW.pickAction(actions, gift));
+      } catch (e) {}
+    };
+    ws.onclose = () => {
+      setTimeout(() => { if (socket === ws) connect(tikfinityUrl); }, 5000);
+    };
+  }
+
+  let busy = false;
+  async function sync() {
+    if (busy) return;
+    busy = true;
+    try {
+      const data = await (await fetch('/__teamwar/state', { cache: 'no-store' })).json();
+      actions = data.actions || [];
+      visible = data.overlayVisible !== false;
+      if (!visible && playing) {
+        queue.length = 0;
+        player.pause();
+        next();
+      }
+      if (data.tikfinityUrl && data.tikfinityUrl !== tikfinityUrl) {
+        tikfinityUrl = data.tikfinityUrl;
+        const previous = socket;
+        socket = null;
+        previous?.close();
+        try { connect(tikfinityUrl); } catch (e) {}
+      }
+      const test = data.testAction;
+      if (lastTestId !== null && test.id !== lastTestId) enqueue(actions.find((a) => a.id === test.action));
+      lastTestId = test.id;
+    } catch (e) {} finally {
+      busy = false;
+    }
+  }
+  sync();
+  setInterval(sync, 500);
+})();
+</script>
+</body>
+</html>
