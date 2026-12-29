@@ -22,6 +22,7 @@ export function buildOverlayLink(settings: AppSettings, gifts: Gift[], palette: 
     plateOpacity: settings.panelOpacity,
     scale: settings.overlayScale,
     giftScale: settings.giftScale,
+    giftPositions: settings.giftPositions,
     position: "top",
     roundSeconds,
     autoNextRound: false,

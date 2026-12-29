@@ -17,6 +17,7 @@ import {
   type AppSettings,
   type HotkeyName,
   type HotkeyStatus,
+  type GiftPosition,
   type PageId,
   type Palette,
 } from "./types/app";
@@ -39,6 +40,12 @@ function normalizeLoadedSettings(settings: AppSettings): AppSettings {
   const blueGifts = Array.isArray(settings.blueGifts)
     ? settings.blueGifts.filter((file) => validGifts.has(file))
     : [...DEFAULT_SETTINGS.blueGifts];
+  const giftPositions = Object.fromEntries(
+    Object.entries(settings.giftPositions ?? {}).flatMap(([key, position]): [string, GiftPosition][] => {
+      if (!/^(red|blue):.+/.test(key) || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return [];
+      return [[key, { x: Math.max(0, Math.min(1, position.x)), y: Math.max(0, Math.min(1, position.y)) }]];
+    }),
+  );
   return {
     ...DEFAULT_SETTINGS,
     ...settings,
@@ -46,7 +53,8 @@ function normalizeLoadedSettings(settings: AppSettings): AppSettings {
     panelOpacity: Math.min(0.82, Math.max(0.65, Number(settings.panelOpacity) || 0.74)),
     animationSpeed: Math.min(2, Math.max(0.1, Number(settings.animationSpeed) || 1.2)),
     overlayScale: Math.min(2.2, Math.max(0.7, Number(settings.overlayScale) || 1)),
-    giftScale: Math.min(1.5, Math.max(0.6, Number(settings.giftScale) || 1)),
+    giftScale: Math.min(2.0, Math.max(0.5, Number(settings.giftScale) || 1)),
+    giftPositions,
     roundLength: Math.min(4, Math.max(0, Number(settings.roundLength) || 0)),
     roundActive: false,
     actions: Array.isArray(settings.actions) ? settings.actions : [],
@@ -113,6 +121,27 @@ export default function App() {
     }, 180);
     return () => window.clearTimeout(timer);
   }, [loaded, settings, notify]);
+
+  useEffect(() => {
+    function onGiftPosition(event: MessageEvent) {
+      if (event.origin !== "http://127.0.0.1:8766") return;
+      const data = event.data as { type?: unknown; key?: unknown; position?: { x?: unknown; y?: unknown } } | null;
+      const key = data?.key;
+      const x = data?.position?.x;
+      const y = data?.position?.y;
+      if (data?.type !== "teamwar:gift-position" || typeof key !== "string" || !/^(red|blue):.+/.test(key)) return;
+      if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      setSettings((current) => ({
+        ...current,
+        giftPositions: {
+          ...current.giftPositions,
+          [key]: { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) },
+        },
+      }));
+    }
+    window.addEventListener("message", onGiftPosition);
+    return () => window.removeEventListener("message", onGiftPosition);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setToastVisible(false), 1800);

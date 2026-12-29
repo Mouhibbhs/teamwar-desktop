@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -46,6 +47,13 @@ pub struct GiftAction {
     pub volume: f32,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftPosition {
+    pub x: f32,
+    pub y: f32,
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct Signal {
     pub id: u64,
@@ -85,6 +93,7 @@ pub struct AppSettings {
     pub round_active: bool,
     pub overlay_scale: f32,
     pub gift_scale: f32,
+    pub gift_positions: HashMap<String, GiftPosition>,
     pub round_length: u8,
     pub red_team_name: String,
     pub blue_team_name: String,
@@ -111,6 +120,7 @@ impl Default for AppSettings {
             round_active: false,
             overlay_scale: 1.0,
             gift_scale: 1.0,
+            gift_positions: HashMap::new(),
             round_length: 0,
             red_team_name: "PUNISHERS".to_string(),
             blue_team_name: "HELPERS".to_string(),
@@ -198,7 +208,16 @@ fn normalize_settings(mut settings: AppSettings) -> AppSettings {
     settings.panel_opacity = settings.panel_opacity.clamp(0.65, 0.82);
     settings.animation_speed = settings.animation_speed.clamp(0.1, 2.0);
     settings.overlay_scale = settings.overlay_scale.clamp(0.7, 2.2);
-    settings.gift_scale = settings.gift_scale.clamp(0.6, 1.5);
+    settings.gift_scale = settings.gift_scale.clamp(0.5, 2.0);
+    settings.gift_positions.retain(|key, position| {
+        (key.starts_with("red:") || key.starts_with("blue:"))
+            && position.x.is_finite()
+            && position.y.is_finite()
+    });
+    for position in settings.gift_positions.values_mut() {
+        position.x = position.x.clamp(0.0, 1.0);
+        position.y = position.y.clamp(0.0, 1.0);
+    }
     settings.round_length = settings.round_length.min(4);
     settings.actions.retain(|action| server::is_media_name(&action.file));
     for action in &mut settings.actions {

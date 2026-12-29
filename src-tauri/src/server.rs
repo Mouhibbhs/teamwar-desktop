@@ -1,6 +1,6 @@
 // Local overlay server. Each connection gets its own thread so one idle socket
 // cannot stall the others.
-use crate::{palette, AppSettings, Signal, Signals};
+use crate::{palette, AppSettings, GiftPosition, Signal, Signals};
 use serde::Serialize;
 use std::{
     fs::File,
@@ -25,6 +25,7 @@ struct OverlayState<'a> {
     panel_opacity: f32,
     overlay_scale: f32,
     gift_scale: f32,
+    gift_positions: &'a std::collections::HashMap<String, GiftPosition>,
     round_seconds: u32,
     red_team_name: &'a str,
     blue_team_name: &'a str,
@@ -183,6 +184,7 @@ impl Server {
             panel_opacity: settings.panel_opacity,
             overlay_scale: settings.overlay_scale,
             gift_scale: settings.gift_scale,
+            gift_positions: &settings.gift_positions,
             round_seconds: [0, 60, 180, 300, 600][settings.round_length.min(4) as usize],
             red_team_name: &settings.red_team_name,
             blue_team_name: &settings.blue_team_name,

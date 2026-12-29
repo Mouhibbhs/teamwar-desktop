@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "team-war-desktop"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "image",
  "serde",

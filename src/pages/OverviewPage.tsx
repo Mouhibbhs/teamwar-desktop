@@ -61,7 +61,7 @@ export default function OverviewPage({ settings, gifts, palette, onSettingsChang
         <div className="card-heading-row">
           <div>
             <div className="card-kicker">OVERLAY PREVIEW</div>
-            <div className="card-sub">Copy the TikFinity overlay link for OBS or TikTok LIVE Studio · server starts with this app</div>
+            <div className="card-sub">Copy the TikFinity overlay link · drag gifts in this preview to arrange them</div>
           </div>
           <span className={"round-chip " + (settings.roundActive ? "running" : "")}>
             <i /> {settings.roundActive ? "ROUND ACTIVE" : "ROUND READY"}
@@ -141,8 +141,8 @@ export default function OverviewPage({ settings, gifts, palette, onSettingsChang
           <input
             aria-label="Floating gift size"
             type="range"
-            min={0.6}
-            max={1.5}
+            min={0.5}
+            max={2.0}
             step={0.1}
             value={settings.giftScale}
             onChange={(event) => onSettingsChange({ giftScale: Number(event.target.value) })}

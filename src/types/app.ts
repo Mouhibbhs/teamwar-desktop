@@ -25,6 +25,8 @@ export type Gift = {
   blue: boolean;
 };
 
+export type GiftPosition = { x: number; y: number };
+
 export type AppSettings = {
   palette: number;
   customColor: boolean;
@@ -38,6 +40,7 @@ export type AppSettings = {
   roundActive: boolean;
   overlayScale: number;
   giftScale: number;
+  giftPositions: Record<string, GiftPosition>;
   roundLength: number;
   redTeamName: string;
   blueTeamName: string;
@@ -72,6 +75,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   roundActive: false,
   overlayScale: 1,
   giftScale: 1,
+  giftPositions: {},
   roundLength: 0,
   actions: [],
   redTeamName: "PUNISHERS",

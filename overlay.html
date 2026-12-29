@@ -63,10 +63,12 @@
   @keyframes points-rise { from { opacity: 1; transform: translateY(10px) scale(1.1); }
     to { opacity: 0; transform: translateY(-28px) scale(1); } }
   body.no-motion * { animation: none !important; transition: none !important; }
-  .gift-showcase-list { position: absolute; z-index: 2; top: 20px; left: 10px; right: 10px; display: grid;
+  .gift-showcase-list { position: absolute; z-index: 2; top: 20px; left: 10px; right: 10px; bottom: 92px; display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 76px; gap: 3px 2px; align-content: start; }
   .gift-showcase { position: relative; top: auto; left: auto; min-width: 0; justify-items: center;
-    animation: gift-bob 2.6s ease-in-out infinite; }
+    pointer-events: auto; cursor: grab; touch-action: none; user-select: none; animation: gift-bob 2.6s ease-in-out infinite; }
+  .gift-showcase.positioned { position: absolute; margin: 0; }
+  .gift-showcase.dragging { z-index: 8; cursor: grabbing; animation: none; }
   .gift-showcase:nth-child(even) { animation-delay: -1.3s; }
   .gift-showcase .gift-icon { width: 52px; height: 52px; }
   .gift-showcase .gift-name { display: block; max-width: 112px; overflow: hidden; margin-top: 2px; padding: 3px 6px;
@@ -230,6 +232,102 @@
 
   let giftImages = {};
   const aliases = { 'whale diving': 'whale', 'hand hearts': 'hand heart', 'pink cowboy': 'cowboy hat' };
+  const GIFT_POSITIONS_KEY = 'teamwar-gift-positions';
+  function normalizeGiftPositions(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).flatMap(([key, position]) => {
+      if (!/^(red|blue):.+/.test(key) || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return [];
+      return [[key, { x: Math.max(0, Math.min(1, position.x)), y: Math.max(0, Math.min(1, position.y)) }]];
+    }));
+  }
+  function readGiftPositions() {
+    try { return normalizeGiftPositions(JSON.parse(localStorage.getItem(GIFT_POSITIONS_KEY) || '{}')); }
+    catch (e) { return {}; }
+  }
+  let giftPositions = { ...normalizeGiftPositions(cfg.giftPositions), ...readGiftPositions() };
+  cfg.giftPositions = giftPositions;
+  let desktopGiftPositionsSnapshot = JSON.stringify(normalizeGiftPositions(cfg.giftPositions));
+  function giftPositionKey(team, giftName) {
+    return `${team}:${String(giftName || '').trim().toLowerCase()}`;
+  }
+  function applyGiftPosition(item) {
+    const list = item.parentElement;
+    const position = giftPositions[item.dataset.giftPositionKey];
+    if (!list || !position) {
+      item.classList.remove('positioned');
+      item.style.left = '';
+      item.style.top = '';
+      return;
+    }
+    item.classList.add('positioned');
+    item.style.gridColumn = 'auto';
+    const maxX = Math.max(0, list.clientWidth - item.offsetWidth);
+    const maxY = Math.max(0, list.clientHeight - item.offsetHeight);
+    item.style.left = `${position.x * maxX}px`;
+    item.style.top = `${position.y * maxY}px`;
+  }
+  function applyGiftPositions() {
+    document.querySelectorAll('.gift-showcase').forEach(applyGiftPosition);
+  }
+  function saveGiftPositions() {
+    cfg.giftPositions = giftPositions;
+    try { localStorage.setItem(GIFT_POSITIONS_KEY, JSON.stringify(giftPositions)); } catch (e) {}
+  }
+  function enableGiftDragging(item, team, giftName) {
+    const key = giftPositionKey(team, giftName);
+    item.dataset.giftPositionKey = key;
+    item.title = 'Drag to move this gift';
+    item.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const list = item.parentElement;
+      if (!list) return;
+      event.preventDefault();
+      const listRect = list.getBoundingClientRect();
+      const itemRect = item.getBoundingClientRect();
+      const scale = listRect.width / Math.max(1, list.clientWidth);
+      const grabX = (event.clientX - itemRect.left) / scale;
+      const grabY = (event.clientY - itemRect.top) / scale;
+      item.classList.add('positioned', 'dragging');
+      item.style.gridColumn = 'auto';
+      let left = (itemRect.left - listRect.left) / scale;
+      let top = (itemRect.top - listRect.top) / scale;
+      const maxX = Math.max(0, list.clientWidth - item.offsetWidth);
+      const maxY = Math.max(0, list.clientHeight - item.offsetHeight);
+      const clamp = (value, max) => Math.max(0, Math.min(max, value));
+      const setPosition = (x, y) => {
+        left = clamp(x, maxX);
+        top = clamp(y, maxY);
+        item.style.left = `${left}px`;
+        item.style.top = `${top}px`;
+      };
+      setPosition(left, top);
+      item.setPointerCapture(event.pointerId);
+
+      const move = (moveEvent) => {
+        moveEvent.preventDefault();
+        setPosition((moveEvent.clientX - listRect.left) / scale - grabX,
+          (moveEvent.clientY - listRect.top) / scale - grabY);
+      };
+      const finish = () => {
+        item.classList.remove('dragging');
+        const position = {
+          x: maxX ? left / maxX : 0,
+          y: maxY ? top / maxY : 0,
+        };
+        giftPositions[key] = position;
+        saveGiftPositions();
+        if (desktopOverlayServer && window.parent !== window) {
+          window.parent.postMessage({ type: 'teamwar:gift-position', key, position }, '*');
+        }
+        item.removeEventListener('pointermove', move);
+        item.removeEventListener('pointerup', finish);
+        item.removeEventListener('pointercancel', finish);
+      };
+      item.addEventListener('pointermove', move);
+      item.addEventListener('pointerup', finish);
+      item.addEventListener('pointercancel', finish);
+    });
+  }
   function giftImage(name, team) {
     const key = String(name || '').trim().toLowerCase();
     const file = giftImages[key] || giftImages[aliases[key]] || (team === 'red' ? 'rose.png' : 'ice-cream-cone.png');
@@ -238,6 +336,7 @@
   function makeGiftFloat(team, giftName, showcase) {
     const el = document.createElement('div');
     el.className = showcase ? 'gift-float gift-showcase' : 'gift-float';
+    if (showcase) enableGiftDragging(el, team, giftName);
     const icon = document.createElement('img');
     icon.className = 'gift-icon';
     icon.src = giftImage(giftName, team);
@@ -279,7 +378,7 @@
     applyGiftScale(cfg.giftScale);
   }
   function applyGiftScale(rawScale) {
-    const scale = Math.max(0.6, Math.min(1.5, Number(rawScale) || 1));
+    const scale = Math.max(0.5, Math.min(2.0, Number(rawScale) || 1));
     cfg.giftScale = scale;
     document.querySelectorAll('.gift-showcase-list').forEach((list) => {
       list.style.gridAutoRows = `${76 * scale}px`;
@@ -294,6 +393,7 @@
       label.style.marginTop = `${2 * scale}px`;
       label.style.padding = `${3 * scale}px ${6 * scale}px`;
     });
+    applyGiftPositions();
   }
 
   let bannerTimer = null;
@@ -381,6 +481,16 @@
         }
         if (typeof data.giftScale === 'number' && data.giftScale !== cfg.giftScale) {
           applyGiftScale(data.giftScale);
+        }
+        if (data.giftPositions && typeof data.giftPositions === 'object') {
+          const incomingPositions = normalizeGiftPositions(data.giftPositions);
+          const snapshot = JSON.stringify(incomingPositions);
+          if (snapshot !== desktopGiftPositionsSnapshot) {
+            desktopGiftPositionsSnapshot = snapshot;
+            giftPositions = { ...giftPositions, ...incomingPositions };
+            saveGiftPositions();
+            applyGiftPositions();
+          }
         }
         if (typeof data.redTeamName === 'string') {
           cfg.red.name = data.redTeamName.trim() || 'PUNISHERS';
