@@ -32,6 +32,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": ["icons/icon.ico"],
     "resources": {
       "../overlay.html": "team-war-overlay/overlay.html",
@@ -39,6 +40,17 @@
       "../actions.html": "team-war-overlay/actions.html",
       "../shared/": "team-war-overlay/shared/",
       "../public/assets/gifts/": "team-war-overlay/assets/gifts/"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIyREE5RDg5M0U3MUYzODIKUldTQzgzRStpWjNhSWpaOENpUjdPVVN5MzJ6U3JYZE5GT1lydjVBREdyQVo3NHAva3Vld0hGQVgK",
+      "endpoints": [
+        "https://github.com/Mouhibbhs/teamwar-desktop/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

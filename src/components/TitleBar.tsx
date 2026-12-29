@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { hideToTray, isDesktop } from "../lib/tauriBridge";
 import type { AppSettings } from "../types/app";
+import UpdateControl from "./UpdateControl";
 
 type Props = {
   settings: AppSettings;
@@ -31,6 +32,7 @@ export default function TitleBar({ settings, hotkeys, onToast }: Props) {
         <span className="brand-sub">DESKTOP CONTROL</span>
       </div>
       <div className="topbar-right">
+        {isDesktop && <UpdateControl />}
         <span className={"key-pill " + (hotkeys ? "on" : "off")} data-tauri-drag-region="false">
           <span className="status-dot" />
           {hotkeys ? "GLOBAL KEYS ON" : "GLOBAL KEYS OFF"}
