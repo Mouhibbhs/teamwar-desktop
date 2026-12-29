@@ -501,7 +501,7 @@
   status();
   connect();
 
-  // Remote control (control.html, e.g. on your phone) through a private ntfy.sh channel.
+  // Remote control commands can arrive through a private ntfy.sh channel.
   // Only "reset", "startRound" and "endRound" do anything; the browser reconnects by itself.
   if (cfg.controlKey) {
     const remote = new EventSource(TW.RELAY + encodeURIComponent(cfg.controlKey) + '/sse');

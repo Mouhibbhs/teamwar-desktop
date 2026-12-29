@@ -104,8 +104,8 @@
     };
   }
 
-  // Remote control: control.html posts one word to https://ntfy.sh/<controlKey>,
-  // the overlay listens there. Only these exact words do anything.
+  // Remote control commands can arrive through a private relay. Only the
+  // supported actions are processed; no score or viewer data is relayed.
   const RELAY = 'https://ntfy.sh/';
   const REMOTE_ACTIONS = ['reset', 'startRound', 'endRound'];
   function makeControlKey() {

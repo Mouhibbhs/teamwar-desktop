@@ -1,5 +1,5 @@
-name: Problem
-description: Something in the overlay is broken or looks wrong
+name: Desktop app problem
+description: Report a problem with Team War Desktop or its stream overlay
 labels: [bug]
 body:
   - type: textarea
@@ -12,8 +12,8 @@ body:
   - type: dropdown
     id: app
     attributes:
-      label: Where is the overlay running?
-      options: [TikTok LIVE Studio, OBS, Streamlabs, Browser, Other]
+      label: Where are you seeing the problem?
+      options: [Team War Desktop preview, TikTok LIVE Studio, OBS, Other]
     validations:
       required: true
   - type: dropdown
