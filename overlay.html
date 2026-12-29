@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Team War Overlay</title>
+<style>
+  :root { --red: #ff2d55; --blue: #00cfee; --ink: #fff; --plate: 0.78; --font: 'Bebas Neue'; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; overflow: hidden; color: var(--ink);
+    font-family: var(--font), 'Bahnschrift', 'Segoe UI', sans-serif; }
+  body.controls { background: #15151c; }
+  body.overlay-hidden #stage, body.overlay-hidden #banner, body.overlay-hidden #controls { visibility: hidden; }
+
+  #stage { position: absolute; left: 50%; width: 1000px; transform-origin: top center; }
+  #stage.top { top: 20px; }
+  #stage.bottom { bottom: 20px; transform-origin: bottom center; }
+
+  /* Compact team battle layout based on the supplied reference. */
+  .head { height: 58px; display: grid; grid-template-columns: 1fr 170px 1fr; align-items: center;
+    position: relative; z-index: 2; overflow: hidden; border: 2px solid rgba(255,255,255,.65); border-radius: 25px;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--red) 80%, rgba(17,17,20,var(--plate))) 0%, rgba(20,20,25,var(--plate)) 44%, rgba(20,20,25,var(--plate)) 56%, color-mix(in srgb, var(--blue) 75%, rgba(17,17,20,var(--plate))) 100%);
+    box-shadow: 0 4px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.18); }
+  .head-score { padding: 0 22px; font-family: 'Segoe UI', sans-serif; font-size: 32px; font-weight: 900;
+    line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 3px #000; }
+  .head-score.red { color: #fff; text-align: left; }
+  .head-score.blue { color: #fff; text-align: right; }
+  .clock { height: 100%; display: grid; place-content: center; text-align: center; padding: 0 10px;
+    background: rgba(0,0,0,.5); border-left: 1px solid rgba(255,255,255,.18); border-right: 1px solid rgba(255,255,255,.18);
+    font: 700 12px/1.15 'Segoe UI', sans-serif; letter-spacing: .04em; text-transform: uppercase; }
+  .clock b { display: block; font-size: 19px; font-variant-numeric: tabular-nums; }
+
+  .bar { position: relative; height: 12px; margin-top: 5px; overflow: hidden; border-radius: 9px;
+    background: rgba(0,0,0,.78); border: 1px solid rgba(255,255,255,.5); box-shadow: 0 3px 9px rgba(0,0,0,.45); }
+  .fill { position: absolute; top: 0; bottom: 0; transition: width .55s cubic-bezier(.2,1.3,.4,1); }
+  .fill.red { left: 0; background: linear-gradient(90deg, #a9142c, var(--red)); }
+  .fill.blue { right: 0; background: linear-gradient(270deg, #087795, var(--blue)); }
+  .knot { position: absolute; z-index: 1; top: -2px; bottom: -2px; width: 4px; margin-left: -2px;
+    background: #fff; box-shadow: 0 0 8px #fff, 0 0 15px rgba(255,255,255,.75); transition: left .55s cubic-bezier(.2,1.3,.4,1); }
+
+  .battle { position: relative; margin-top: 10px; }
+  .boards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .board { --c: var(--red); height: 390px; position: relative; overflow: hidden; text-align: center;
+    padding: 12px 18px 10px; border-radius: 18px; border: 2px solid color-mix(in srgb, var(--c) 72%, #222);
+    background: linear-gradient(160deg, color-mix(in srgb, var(--c) 22%, rgba(8,9,13,var(--plate))), rgba(5,6,10,var(--plate)) 42%);
+    box-shadow: 0 7px 18px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08); }
+  .board.blue { --c: var(--blue); }
+  .board::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255,.05), transparent 40%, rgba(0,0,0,.2)); }
+  .board h3 { position: absolute; z-index: 1; left: 18px; right: 18px; bottom: 96px; margin: 0; overflow: hidden;
+    font-weight: 700; font-size: 26px; line-height: 1; letter-spacing: .08em; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--ink); text-shadow: 0 2px 4px #000; }
+  .card-score { position: absolute; z-index: 1; left: 12px; right: 12px; bottom: 12px; color: var(--c);
+    font: 900 70px/.95 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 2px 2px #000, 0 0 14px color-mix(in srgb, var(--c) 35%, transparent); }
+  .board.hit { animation: card-hit .32s ease-out; }
+  @keyframes card-hit { 35% { transform: scale(1.025); } }
+  .gift-float { position: absolute; z-index: 2; top: 85px; display: grid; justify-items: center; gap: 0;
+    min-width: 34px; pointer-events: none; }
+  .gift-float .gift-icon { display: block; width: 68px; height: 68px; object-fit: contain;
+    filter: drop-shadow(0 3px 3px rgba(0,0,0,.75)); }
+  .points-float { position: absolute; z-index: 5; top: 120px; padding: 4px 8px; border: 1px solid rgba(255,255,255,.45);
+    border-radius: 10px; color: #fff; background: rgba(0,0,0,.78); font: 800 15px/1 'Segoe UI', sans-serif;
+    text-shadow: 0 1px 2px #000; pointer-events: none; animation: points-rise 1.8s ease-out forwards; }
+  @keyframes points-rise { from { opacity: 1; transform: translateY(10px) scale(1.1); }
+    to { opacity: 0; transform: translateY(-28px) scale(1); } }
+  .gift-showcase-list { position: absolute; z-index: 2; top: 20px; left: 10px; right: 10px; display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 76px; gap: 3px 2px; align-content: start; }
+  .gift-showcase { position: relative; top: auto; left: auto; min-width: 0; justify-items: center;
+    animation: gift-bob 2.6s ease-in-out infinite; }
+  .gift-showcase:nth-child(even) { animation-delay: -1.3s; }
+  .gift-showcase .gift-icon { width: 52px; height: 52px; }
+  .gift-showcase .gift-name { display: block; max-width: 112px; overflow: hidden; margin-top: 2px; padding: 3px 6px;
+    border: 1px solid rgba(255,255,255,.2); border-radius: 8px; color: #fff; background: rgba(0,0,0,.76);
+    font: 700 11px/1.1 'Segoe UI', sans-serif; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+  @keyframes gift-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-9px) rotate(2deg); } }
+  .leaderboard { position: absolute; z-index: 3; left: 12px; right: 12px; top: 42px; display: none; }
+  .board.with-leaders .leaderboard { display: block; }
+  .board.with-leaders h3 { bottom: auto; top: 10px; font-size: 22px; }
+  .board.with-leaders .card-score { bottom: 4px; font-size: 38px; }
+  .row { display: flex; align-items: center; gap: 6px; height: 25px; font: 13px/1 'Segoe UI', sans-serif; text-shadow: 0 1px 3px #000; }
+  .board.blue .row { flex-direction: row-reverse; }
+  .row .who { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .pts { font-variant-numeric: tabular-nums; }
+  .av { width: 20px; height: 20px; border-radius: 50%; flex: none; background: var(--c) center/cover;
+    display: grid; place-items: center; font-size: 11px; border: 1px solid var(--c); }
+  .empty { font-size: 12px; opacity: .65; padding-top: 8px; }
+  #versus { position: absolute; z-index: 4; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 76px; height: 76px;
+    display: grid; place-content: center; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); color: #fff;
+    background: radial-gradient(circle at 35% 28%, #252a31, #050609 70%); box-shadow: 0 3px 12px #000; text-align: center;
+    font: 900 23px/1 'Segoe UI', sans-serif; }
+  #versus small { display: block; margin-top: 3px; color: #c5ff4a; font: 700 8px/1 'Segoe UI', sans-serif; letter-spacing: .05em; }
+
+  /* round banner */
+  #banner { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  #banner .slab { padding: 18px 60px; font-size: 84px; letter-spacing: .05em; color: #fff; background: var(--c);
+    transform: skewX(-8deg); box-shadow: 0 0 60px var(--c); animation: bannerIn .5s cubic-bezier(.2,1.6,.4,1); }
+  #banner .slab small { display: block; font-size: 30px; letter-spacing: .2em; }
+  @keyframes bannerIn { from { transform: skewX(-8deg) scale(2.2); opacity: 0; } }
+
+  /* test controls */
+  #controls { display: none; position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; gap: 8px; flex-wrap: wrap;
+    background: #0c0c11; border-top: 1px solid #333; font-family: 'Segoe UI', sans-serif; }
+  body.controls #controls { display: flex; }
+  #controls button { font: inherit; font-size: 13px; padding: 7px 11px; border-radius: 4px; cursor: pointer; color: #fff;
+    background: #23232d; border: 1px solid #444; }
+  #controls .r { border-color: var(--red); } #controls .b { border-color: var(--blue); }
+  #conn { margin-left: auto; font-size: 13px; opacity: .8; align-self: center; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="head">
+    <div class="head-score red" id="redScore">0</div>
+    <div class="clock" id="clock"></div>
+    <div class="head-score blue" id="blueScore">0</div>
+  </div>
+  <div class="bar" id="bar" aria-label="Team score progress">
+    <div class="fill red" id="redFill"></div>
+    <div class="fill blue" id="blueFill"></div>
+    <div class="knot" id="knot"></div>
+  </div>
+  <div class="battle">
+    <div class="boards" id="boards">
+      <div class="board red" id="redCard"><h3 id="redBoardTitle"></h3><strong class="card-score" id="redCardScore">0</strong><div class="gift-showcase-list" id="redGiftShowcase"></div><div class="leaderboard" id="redBoard"></div></div>
+      <div class="board blue" id="blueCard"><h3 id="blueBoardTitle"></h3><strong class="card-score" id="blueCardScore">0</strong><div class="gift-showcase-list" id="blueGiftShowcase"></div><div class="leaderboard" id="blueBoard"></div></div>
+    </div>
+    <div id="versus">VS<small>TEAM BATTLE</small></div>
+  </div>
+</div>
+<div id="banner"></div>
+<div id="controls">
+  <button class="r" data-t="red" data-d="1">+1 red</button>
+  <button class="r" data-t="red" data-d="30">+30 red</button>
+  <button class="r" data-t="red" data-d="299">+299 red</button>
+  <button class="b" data-t="blue" data-d="1">+1 blue</button>
+  <button class="b" data-t="blue" data-d="30">+30 blue</button>
+  <button class="b" data-t="blue" data-d="299">+299 blue</button>
+  <button id="startRound">Start round</button>
+  <button id="endRound">End round now</button>
+  <button id="reset">Reset battle</button>
+  <span class="hotkey-help">F8 show/hide · F9 start round · F10 end round</span>
+  <span id="conn"></span>
+</div>
+
+<script src="teamwar-core.js"></script>
+<script>
+(function () {
+  const TW = window.TeamWar;
+  const params = new URLSearchParams(location.search);
+  const cfg = TW.decodeConfig(location.hash.slice(1) || params.get('c') || '');
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  if (params.get('controls') === '1') document.body.classList.add('controls');
+
+  // ---------- theme ----------
+  const root = document.documentElement.style;
+  root.setProperty('--red', cfg.red.color);
+  root.setProperty('--blue', cfg.blue.color);
+  root.setProperty('--ink', cfg.textColor);
+  root.setProperty('--plate', cfg.plateOpacity);
+  root.setProperty('--font', `'${cfg.font}'`);
+  if (cfg.font && cfg.font !== 'Bahnschrift') {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(cfg.font).replace(/%20/g, '+') + '&display=swap';
+    document.head.append(l);
+  }
+  const stage = $('stage');
+  stage.className = cfg.position === 'bottom' ? 'bottom' : 'top';
+  // Auto-fit: never wider or taller than the browser source, whatever size it is.
+  function fit() {
+    const pad = 40; // matches the 20px top/bottom offset
+    const ctl = document.body.classList.contains('controls') ? 90 : 0;
+    const w = stage.offsetWidth || 1000, h = stage.offsetHeight || 300;
+    const s = Math.min(cfg.scale, (innerWidth * 0.98) / w, (innerHeight - pad - ctl) / h);
+    stage.style.transform = `translateX(-50%) scale(${Math.max(0.1, s)})`;
+  }
+  fit();
+  addEventListener('resize', fit);
+  new ResizeObserver(fit).observe(stage);
+  document.fonts?.ready.then(fit);
+  $('redBoardTitle').textContent = cfg.red.name;
+  $('blueBoardTitle').textContent = cfg.blue.name;
+  $('redCard').classList.toggle('with-leaders', cfg.showBoards);
+  $('blueCard').classList.toggle('with-leaders', cfg.showBoards);
+
+  // ---------- state (survives a browser-source refresh) ----------
+  // Test links (?demo=1) keep their fake scores apart from the real battle.
+  const KEY = params.get('demo') === '1' ? 'teamwar-demo-state' : 'teamwar-state';
+  let state;
+  try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!state || !state.points) state = TW.newState(cfg, Date.now());
+  if (cfg.roundSeconds > 0 && !state.roundEndsAt && !state.roundOver) state.roundEndsAt = Date.now() + cfg.roundSeconds * 1000;
+  if (cfg.roundSeconds === 0) { state.roundEndsAt = 0; state.roundOver = false; }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+
+  // ---------- render ----------
+  function boardHtml(team) {
+    const rows = TW.board(state, team, cfg.boardSize);
+    if (!rows.length) return '<div class="empty">no gifts yet</div>';
+    return rows.map((u) => {
+      const av = u.avatar
+        ? `<span class="av" style="background-image:url('${esc(u.avatar)}')"></span>`
+        : `<span class="av">${esc(u.name.slice(0, 1).toUpperCase())}</span>`;
+      return `<div class="row">${av}<span class="who">@${esc(u.name)}</span><span class="pts">${u.points.toLocaleString()}</span></div>`;
+    }).join('');
+  }
+  function render() {
+    const redShare = TW.share(state);
+    const redPercent = redShare * 100;
+    $('redFill').style.width = redPercent + '%';
+    $('blueFill').style.width = (100 - redPercent) + '%';
+    $('knot').style.left = redPercent + '%';
+    $('redScore').textContent = state.points.red.toLocaleString();
+    $('blueScore').textContent = state.points.blue.toLocaleString();
+    $('redCardScore').textContent = state.points.red.toLocaleString();
+    $('blueCardScore').textContent = state.points.blue.toLocaleString();
+    $('redBoard').innerHTML = boardHtml('red');
+    $('blueBoard').innerHTML = boardHtml('blue');
+    renderClock();
+  }
+  function renderClock() {
+    if (!cfg.roundSeconds) { $('clock').innerHTML = '<b>LIVE</b>BATTLE'; return; }
+    if (state.roundOver) { $('clock').innerHTML = `<b>READY</b>ROUND ${state.round + 1}`; return; }
+    const ms = Math.max(0, state.roundEndsAt - Date.now());
+    const m = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000);
+    $('clock').innerHTML = `<b>${m}:${String(sec).padStart(2, '0')}</b>ROUND ${state.round}`;
+  }
+
+  const giftImages = {
+    'rose': 'rose.png',
+    'money gun': 'money-gun.png',
+    'whale': 'whale-diving.png',
+    'whale diving': 'whale-diving.png',
+    'hand heart': 'hand-heart.png',
+    'hand hearts': 'hand-heart.png',
+    'galaxy': 'galaxy.png',
+    'ice cream cone': 'ice-cream-cone.png',
+    'leon the kitten': 'leon-the-kitten.png',
+    'cowboy hat': 'pink-cowboy.png',
+    'pink cowboy': 'pink-cowboy.png',
+    'disco top hat': 'disco-top-hat.png',
+    'finger heart': 'finger-heart.png',
+    'doughnut': 'doughnut.png',
+    'cap': 'cap.png',
+    'confetti': 'confetti.png',
+    'corgi': 'corgi.png',
+    'tiktok': 'tiktok.png',
+    'shield': 'shield.png',
+    'heart me': 'heart-me.png',
+  };
+  function giftImage(name, team) {
+    const file = giftImages[String(name || '').trim().toLowerCase()] || (team === 'red' ? 'rose.png' : 'ice-cream-cone.png');
+    return file ? new URL('assets/gifts/' + file, document.baseURI).href : '';
+  }
+  function makeGiftFloat(team, giftName, showcase) {
+    const el = document.createElement('div');
+    el.className = showcase ? 'gift-float gift-showcase' : 'gift-float';
+    const icon = document.createElement('img');
+    icon.className = 'gift-icon';
+    icon.src = giftImage(giftName, team);
+    icon.alt = giftName || 'TikTok gift';
+    el.append(icon);
+    if (showcase) {
+      const label = document.createElement('span');
+      label.className = 'gift-name';
+      label.textContent = giftName;
+      el.append(label);
+    }
+    return el;
+  }
+  function popGift(team, gift, points) {
+    const score = document.createElement('span');
+    score.className = 'points-float';
+    score.style.left = (8 + Math.random() * 76) + '%';
+    score.textContent = '+' + points.toLocaleString();
+    const card = $(team + 'Card');
+    card.append(score);
+    setTimeout(() => score.remove(), 1900);
+    card.classList.remove('hit');
+    void card.offsetWidth;
+    card.classList.add('hit');
+  }
+  function updateGiftShowcase(team, giftNames) {
+    const gifts = Array.isArray(giftNames) ? giftNames.filter(Boolean) : [];
+    const list = $(team + 'GiftShowcase');
+    list.replaceChildren();
+    gifts.forEach((giftName, index) => {
+      const item = makeGiftFloat(team, giftName, true);
+      const rowStart = Math.floor(index / 4) * 4;
+      const rowCount = Math.min(4, gifts.length - rowStart);
+      const centeredStart = Math.floor((4 - rowCount) / 2) + 1;
+      item.style.gridColumn = String(centeredStart + index - rowStart);
+      item.style.animationDelay = `${(index % 4) * -0.4}s`;
+      list.append(item);
+    });
+    applyGiftScale(cfg.giftScale);
+  }
+  function applyGiftScale(rawScale) {
+    const scale = Math.max(0.6, Math.min(1.5, Number(rawScale) || 1));
+    cfg.giftScale = scale;
+    document.querySelectorAll('.gift-showcase-list').forEach((list) => {
+      list.style.gridAutoRows = `${76 * scale}px`;
+    });
+    document.querySelectorAll('.gift-showcase .gift-icon').forEach((icon) => {
+      icon.style.width = `${52 * scale}px`;
+      icon.style.height = `${52 * scale}px`;
+    });
+    document.querySelectorAll('.gift-showcase .gift-name').forEach((label) => {
+      label.style.maxWidth = `${112 * scale}px`;
+      label.style.fontSize = `${11 * scale}px`;
+      label.style.marginTop = `${2 * scale}px`;
+      label.style.padding = `${3 * scale}px ${6 * scale}px`;
+    });
+  }
+
+  let bannerTimer = null;
+  function actionBanner(title, subtitle, duration = 1800) {
+    const b = $('banner');
+    clearTimeout(bannerTimer);
+    b.innerHTML = `<div class="slab" style="--c:var(--blue)">${esc(title)}<small>${esc(subtitle)}</small></div>`;
+    bannerTimer = setTimeout(() => (b.innerHTML = ''), duration);
+  }
+  function banner(winner) {
+    const b = $('banner');
+    clearTimeout(bannerTimer);
+    if (winner === 'tie') b.innerHTML = '<div class="slab" style="--c:#555">DRAW<small>NO WINNER</small></div>';
+    else b.innerHTML = `<div class="slab" style="--c:var(--${winner})">${esc(cfg[winner].name)}<small>${esc(cfg.winBanner)}</small></div>`;
+    bannerTimer = setTimeout(() => (b.innerHTML = ''), 5000);
+  }
+
+  // ---------- gifts ----------
+  let engineKinds = null;
+  function onGift(gift, forcedTeam) {
+    const team = forcedTeam || TW.teamFor(cfg, gift.giftName, engineKinds);
+    if (!team) return;
+    const p = TW.addGift(state, team, gift);
+    save();
+    render();
+    popGift(team, gift, p);
+  }
+
+  // Keep each team's complete gift list visible, even while chat is quiet.
+  updateGiftShowcase('red', cfg.redGifts);
+  updateGiftShowcase('blue', cfg.blueGifts);
+
+  // The desktop app shares visibility and gift selections with this page while it runs.
+  const desktopOverlayServer = ['127.0.0.1', 'localhost'].includes(location.hostname) && location.port === '8766';
+  if (desktopOverlayServer) {
+    let syncBusy = false;
+    let currentRoundActive = null;
+    let redGiftSnapshot = JSON.stringify(cfg.redGifts);
+    let blueGiftSnapshot = JSON.stringify(cfg.blueGifts);
+    async function syncDesktopSettings() {
+      if (syncBusy) return;
+      syncBusy = true;
+      try {
+        const response = await fetch('/__teamwar/state', { cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (typeof data.overlayVisible === 'boolean') {
+          document.body.classList.toggle('overlay-hidden', !data.overlayVisible);
+        }
+        if (typeof data.redColor === 'string') {
+          cfg.red.color = data.redColor;
+          document.documentElement.style.setProperty('--red', data.redColor);
+        }
+        if (typeof data.blueColor === 'string') {
+          cfg.blue.color = data.blueColor;
+          document.documentElement.style.setProperty('--blue', data.blueColor);
+        }
+        if (typeof data.panelOpacity === 'number') {
+          cfg.plateOpacity = data.panelOpacity;
+          document.documentElement.style.setProperty('--plate', data.panelOpacity);
+        }
+        if (typeof data.overlayScale === 'number' && data.overlayScale !== cfg.scale) {
+          cfg.scale = data.overlayScale;
+          fit();
+        }
+        if (Array.isArray(data.redGifts)) {
+          const snapshot = JSON.stringify(data.redGifts);
+          if (snapshot !== redGiftSnapshot) {
+            redGiftSnapshot = snapshot;
+            cfg.redGifts = data.redGifts;
+            updateGiftShowcase('red', cfg.redGifts);
+          }
+        }
+        if (Array.isArray(data.blueGifts)) {
+          const snapshot = JSON.stringify(data.blueGifts);
+          if (snapshot !== blueGiftSnapshot) {
+            blueGiftSnapshot = snapshot;
+            cfg.blueGifts = data.blueGifts;
+            updateGiftShowcase('blue', cfg.blueGifts);
+          }
+        }
+        if (typeof data.giftScale === 'number' && data.giftScale !== cfg.giftScale) {
+          applyGiftScale(data.giftScale);
+        }
+        if (typeof data.redTeamName === 'string') {
+          cfg.red.name = data.redTeamName.trim() || 'PUNISHERS';
+          $('redBoardTitle').textContent = cfg.red.name;
+        }
+        if (typeof data.blueTeamName === 'string') {
+          cfg.blue.name = data.blueTeamName.trim() || 'HELPERS';
+          $('blueBoardTitle').textContent = cfg.blue.name;
+        }
+        if (typeof data.tikfinityUrl === 'string' && data.tikfinityUrl && data.tikfinityUrl !== cfg.tikfinityUrl) {
+          cfg.tikfinityUrl = data.tikfinityUrl;
+          if (tikfinitySocket) {
+            const previousSocket = tikfinitySocket;
+            tikfinitySocket = null;
+            previousSocket.close();
+          }
+          connect();
+        }
+        if (typeof data.roundSeconds === 'number' && data.roundSeconds !== cfg.roundSeconds) {
+          cfg.roundSeconds = data.roundSeconds;
+          if (cfg.roundSeconds === 0) {
+            state.roundEndsAt = 0;
+            state.roundOver = false;
+          } else if (!state.roundEndsAt && !state.roundOver) {
+            state.roundEndsAt = Date.now() + cfg.roundSeconds * 1000;
+          }
+          save();
+          renderClock();
+        }
+        if (typeof data.roundActive === 'boolean') {
+          if (currentRoundActive !== null && data.roundActive !== currentRoundActive) {
+            if (data.roundActive) startRound(); else endRound();
+          }
+          currentRoundActive = data.roundActive;
+        }
+      } catch (e) {} finally {
+        syncBusy = false;
+      }
+    }
+    syncDesktopSettings();
+    setInterval(syncDesktopSettings, 500);
+  }
+
+  // Gift relay (optional, advanced): a local server that says which gifts are punish/help.
+  if (cfg.engineUrl) {
+    fetch(cfg.engineUrl.replace(/\/$/, '') + '/effects').then((r) => r.json()).then((fx) => {
+      engineKinds = {};
+      for (const [gift, id] of Object.entries(fx.gifts || {})) if (fx.effects[id]) engineKinds[gift] = fx.effects[id].kind;
+    }).catch(() => {});
+  }
+
+  // Relay mode: the relay already listens to TikFinity, so it is the only gift
+  // source (no double counting), and its simulator gifts show up here too.
+  let connected = false;
+  if (cfg.engineUrl) {
+    const es = new EventSource(cfg.engineUrl.replace(/\/$/, '') + '/events');
+    es.onopen = () => { connected = true; status('engine'); };
+    es.onerror = () => { connected = false; status('engine'); };
+    es.onmessage = (m) => {
+      try {
+        const data = JSON.parse(m.data);
+        if (data.teampoints) onGift({ user: data.teampoints.user || 'someone', avatar: '', giftName: 'TikFinity action',
+          diamonds: Number(data.teampoints.points) || 1, count: 1 }, data.teampoints.team);
+        if (typeof data.live === 'boolean') onLive(data.live);
+        if (data.chat) runCommand(TW.parseCommand(cfg, { event: 'chat', data: data.chat }));
+        if (data.teamwar === 'reset') resetAll();
+        if (data.teamwar === 'endRound') endRound();
+        if (data.teamwar === 'startRound') startRound();
+        if (data.gift) onGift({ user: data.gift.user, avatar: data.gift.avatar || '', giftName: data.gift.giftName || '',
+          diamonds: Number(data.gift.diamonds) || 0, count: Number(data.gift.count) || 1 });
+      } catch (e) {}
+    };
+  }
+
+  // TikFinity (direct mode)
+  let tikfinitySocket = null;
+  function connect() {
+    if (cfg.engineUrl) return;
+    let ws;
+    try { ws = new WebSocket(cfg.tikfinityUrl); } catch (e) { return setTimeout(connect, 5000); }
+    tikfinitySocket = ws;
+    ws.onopen = () => { connected = true; status(); };
+    ws.onmessage = (m) => {
+      try {
+        const msg = JSON.parse(m.data);
+        runCommand(TW.parseCommand(cfg, msg));
+        if (msg.event === 'liveStatusChange' && msg.data && typeof msg.data.isLive === 'boolean') onLive(msg.data.isLive);
+        const g = TW.parseTikfinity(msg);
+        if (g) onGift(g);
+      } catch (e) {}
+    };
+    ws.onclose = () => {
+      if (tikfinitySocket !== ws) return;
+      connected = false;
+      status();
+      setTimeout(connect, 5000);
+    };
+    ws.onerror = () => {};
+  }
+  function status(src) {
+    const name = src === 'engine' || cfg.engineUrl ? 'gift relay' : 'TikFinity';
+    $('conn').textContent = connected ? `● ${name} connected` : `○ ${name} not connected (test buttons still work)`;
+  }
+  status();
+  connect();
+
+  // Remote control (control.html, e.g. on your phone) through a private ntfy.sh channel.
+  // Only "reset", "startRound" and "endRound" do anything; the browser reconnects by itself.
+  if (cfg.controlKey) {
+    const remote = new EventSource(TW.RELAY + encodeURIComponent(cfg.controlKey) + '/sse');
+    remote.onmessage = (m) => runCommand(TW.parseRemote(m.data));
+  }
+
+  // Test gifts from the settings page (same browser) or the buttons below
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('teamwar') : null;
+  if (bc) bc.onmessage = (m) => {
+    if (m.data.type === 'gift') onGift(m.data.gift, m.data.team);
+    if (m.data.type === 'reset') resetAll();
+    if (m.data.type === 'endRound') endRound();
+    if (m.data.type === 'startRound') startRound();
+  };
+  const testNames = { red: ['opp_lord', 'chaosgremlin', 'sir_trolls'], blue: ['bestfan', 'healbot', 'good_vibes'] };
+  document.querySelectorAll('#controls [data-t]').forEach((b) => b.onclick = () => {
+    const t = b.dataset.t;
+    onGift({ user: testNames[t][Math.floor(Math.random() * 3)], avatar: '', giftName: 'Test', diamonds: Number(b.dataset.d), count: 1 }, t);
+  });
+  function runCommand(cmd) {
+    if (cmd === 'reset') resetAll(); else if (cmd === 'startRound') startRound(); else if (cmd === 'endRound') endRound();
+  }
+  function resetAll() { const lastLive = state.lastLive; state = TW.newState(cfg, Date.now()); state.lastLive = lastLive; save(); render(); }
+  // TikFinity live status: a new stream (offline -> live) starts a new battle.
+  function onLive(isLive) { if (TW.liveChange(cfg, state, isLive)) resetAll(); else save(); }
+  function endRound() { const w = TW.endRound(cfg, state, Date.now()); save(); render(); banner(w); }
+  function startRound() {
+    TW.startRound(cfg, state, Date.now());
+    save();
+    render();
+    actionBanner('ROUND STARTED', cfg.roundSeconds > 0 ? 'GOOD LUCK' : 'BATTLE IS LIVE');
+  }
+  $('startRound').onclick = startRound;
+  $('reset').onclick = resetAll;
+  $('endRound').onclick = endRound;
+
+  // These shortcuts are received when the overlay browser page has focus.
+  function runHotkey(action) {
+    if (action === 'toggleOverlay') document.body.classList.toggle('overlay-hidden');
+    else if (action === 'startRound') {
+      startRound();
+    }
+    else if (action === 'endRound') endRound();
+  }
+  if (!desktopOverlayServer) {
+    window.addEventListener('keydown', (event) => {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const functionKeys = ['F8', 'F9', 'F10'];
+      const key = functionKeys.includes(event.code) ? event.code
+        : functionKeys.includes(event.key) ? event.key
+        : ({ 119: 'F8', 120: 'F9', 121: 'F10' }[event.keyCode || event.which]);
+      if (!key) return;
+      event.preventDefault();
+      event.stopPropagation();
+      runHotkey(key === 'F8' ? 'toggleOverlay' : key === 'F9' ? 'startRound' : 'endRound');
+    }, true);
+  }
+  // The local launcher registers these as Windows global hotkeys and relays
+  // them here, so OBS/browser focus is not required while that server is open.
+  if (['127.0.0.1', 'localhost'].includes(location.hostname) && location.port === '8765') {
+    let lastHotkeyId = 0;
+    let hotkeysReady = false;
+    let hotkeyPollBusy = false;
+    async function pollGlobalHotkeys() {
+      if (hotkeyPollBusy) return;
+      hotkeyPollBusy = true;
+      try {
+        const path = hotkeysReady
+          ? '/__teamwar-hotkeys?after=' + lastHotkeyId
+          : '/__teamwar-hotkeys?init=1';
+        const response = await fetch(path, { cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!hotkeysReady) {
+          lastHotkeyId = Number(data.latest) || 0;
+          hotkeysReady = true;
+          return;
+        }
+        for (const event of data.events || []) {
+          const id = Number(event.id) || 0;
+          if (id <= lastHotkeyId) continue;
+          lastHotkeyId = id;
+          runHotkey(event.action);
+        }
+        lastHotkeyId = Math.max(lastHotkeyId, Number(data.latest) || 0);
+      } catch (e) {} finally {
+        hotkeyPollBusy = false;
+      }
+    }
+    pollGlobalHotkeys();
+    setInterval(pollGlobalHotkeys, 200);
+  }
+
+  // demo mode: random gifts every ~1.5s
+  if (params.get('demo') === '1') setInterval(() => {
+    const t = Math.random() < 0.55 ? 'red' : 'blue';
+    const d = [1, 1, 1, 5, 30, 99][Math.floor(Math.random() * 6)];
+    onGift({ user: testNames[t][Math.floor(Math.random() * 3)], avatar: '', giftName: 'Demo', diamonds: d, count: 1 }, t);
+  }, 1500);
+
+  // ---------- clock ----------
+  setInterval(() => {
+    const w = TW.checkRound(cfg, state, Date.now());
+    if (w) { save(); render(); banner(w); }
+    else renderClock();
+  }, 250);
+
+  render();
+})();
+</script>
+</body>
+</html>

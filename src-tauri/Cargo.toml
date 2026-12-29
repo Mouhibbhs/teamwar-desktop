@@ -1,0 +1,20 @@
+[package]
+name = "team-war-desktop"
+version = "2.0.0"
+description = "Team War Desktop"
+authors = ["mouhib@ft9"]
+edition = "2021"
+
+[lib]
+name = "team_war_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
