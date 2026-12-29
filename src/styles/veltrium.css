@@ -958,6 +958,13 @@ select.glass-input {
   font-weight: 650;
 }
 
+.gift-coins {
+  color: #a6b5c8;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .gift-state {
   color: #758499;
   font-size: 7px;

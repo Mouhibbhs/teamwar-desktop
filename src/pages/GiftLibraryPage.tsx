@@ -66,6 +66,7 @@ export default function GiftLibraryPage({ gifts, onToggle }: Props) {
                 <img src={"/assets/gifts/" + gift.file} alt="" loading="lazy" />
               </span>
               <span className="gift-name">{gift.name}</span>
+              {gift.coins !== undefined && <span className="gift-coins">{gift.coins.toLocaleString()} coins</span>}
               <span className="gift-state">{assigned ? "ASSIGNED · CLICK TO REMOVE" : "CLICK TO ASSIGN"}</span>
             </button>
           );

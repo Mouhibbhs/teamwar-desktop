@@ -16,5 +16,9 @@
   {"name": "Corgi", "file": "corgi.png"},
   {"name": "TikTok", "file": "tiktok.png"},
   {"name": "Shield", "file": "shield.png"},
-  {"name": "Heart Me", "file": "heart-me.png"}
+  {"name": "Heart Me", "file": "heart-me.png"},
+  {"name": "Hat and Mustache", "file": "hat-and-mustache.png", "coins": 99},
+  {"name": "Manifesting", "file": "manifesting.png", "coins": 500},
+  {"name": "Giraffe", "file": "giraffe.png", "coins": 1000},
+  {"name": "Victory Sign", "file": "victory-sign.png", "coins": 299}
 ]

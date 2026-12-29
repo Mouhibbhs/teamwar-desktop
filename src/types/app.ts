@@ -20,6 +20,7 @@ export type Palette = {
 export type Gift = {
   name: string;
   file: string;
+  coins?: number;
   red: boolean;
   blue: boolean;
 };
